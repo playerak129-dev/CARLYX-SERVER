@@ -17,14 +17,19 @@ app.get("/health", async () => ({
 app.get("/", async () => ({
   name: "CARLYX CORE",
   description: "Central mission orchestration server",
-  status: "operational",
+  status: "running",
   health: "/health",
 }));
 
-const port = Number.parseInt(process.env.PORT ?? "3000", 10);
+const rawPort = process.env.PORT ?? "3000";
+if (!/^\\d+$/.test(rawPort)) {
+  throw new Error("PORT must contain only digits.");
+}
+
+const port = Number(rawPort);
 const host = process.env.HOST ?? "0.0.0.0";
 
-if (!Number.isInteger(port) || port < 1 || port > 65535) {
+if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
   throw new Error("PORT must be a valid TCP port.");
 }
 
@@ -32,14 +37,22 @@ try {
   await app.listen({ port, host });
 } catch (error) {
   app.log.error(error, "Failed to start CARLYX CORE");
-  process.exit(1);
+  process.exitCode = 1;
 }
 
+let isShuttingDown = false;
 const shutdown = async (signal: string) => {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
   app.log.info({ signal }, "Shutting down CARLYX CORE");
-  await app.close();
-  process.exit(0);
+
+  try {
+    await app.close();
+  } catch (error) {
+    app.log.error(error, "Error during graceful shutdown");
+    process.exitCode = 1;
+  }
 };
 
-process.on("SIGINT", () => void shutdown("SIGINT"));
-process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.once("SIGINT", () => void shutdown("SIGINT"));
+process.once("SIGTERM", () => void shutdown("SIGTERM"));
