@@ -30,13 +30,24 @@ Central backend for CARLYX AI VM. The server is designed to remain independent f
    - `GET /`
    - `GET /health`
 
-## Build
+## Build and checks
 
 ```bash
 npm run typecheck
 npm run build
+npm test
 npm start
 ```
+
+## Implemented foundation
+
+- Fastify bootstrap with strict TCP port validation and graceful shutdown.
+- Typed mission and mission-step domain contracts.
+- Explicit mission lifecycle states.
+- Deterministic transition guard, including approval checks before protected execution.
+- Unit tests for allowed and denied lifecycle transitions.
+
+The mission domain is currently a foundation only. It is not yet connected to HTTP routes or persistent storage. No mission data survives a server restart at this stage.
 
 ## Architecture principles
 
