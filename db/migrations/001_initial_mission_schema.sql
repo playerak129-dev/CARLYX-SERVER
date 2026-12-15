@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS mission_approvals (
   decided_by TEXT NOT NULL,
   decided_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   expires_at TIMESTAMPTZ,
-  UNIQUE (mission_id, action_digest)
+  consumed_at TIMESTAMPTZ
 );
 
 CREATE INDEX IF NOT EXISTS idx_missions_status_updated ON missions (status, updated_at DESC);
