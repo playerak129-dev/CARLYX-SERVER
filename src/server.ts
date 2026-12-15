@@ -8,6 +8,8 @@ import { PostgresMissionRepository } from "./missions/postgres-repository.js";
 import { MissionService } from "./missions/service.js";
 import { MISSION_STATUSES } from "./missions/types.js";
 import type { MissionStatus } from "./missions/types.js";
+import { AdapterRegistry } from "./adapters/registry.js";
+import { VirtualMasterAdapter } from "./adapters/virtual-master/adapter.js";
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? "info" },
@@ -19,6 +21,8 @@ const pool = databaseUrl ? createDatabasePool(databaseUrl) : null;
 const repository = pool ? new PostgresMissionRepository(pool) : null;
 const missions = repository ? new MissionService(repository, repository) : null;
 const apiToken = process.env.API_TOKEN;
+const adapters = new AdapterRegistry();
+adapters.register(new VirtualMasterAdapter());
 function validBearer(value: string | undefined): boolean {
   if (!apiToken || !value) return false;
   const expected = Buffer.from(apiToken);
@@ -49,6 +53,12 @@ app.addHook("preHandler", async (request, reply) => {
     return reply.code(503).send({ error: "database_unavailable", message: "Mission persistence is not configured." });
   }
 });
+
+app.get("/v1/adapters", async () => ({
+  adapters: await Promise.all(adapters.list().map(async adapter => ({
+    providerId: adapter.providerId, kind: adapter.kind, status: await adapter.status(),
+  }))),
+}));
 
 app.post<{ Body: { goal?: string } }>("/v1/missions", {
   schema: { body: { type: "object", additionalProperties: false, required: ["goal"], properties: { goal: { type: "string", minLength: 1, maxLength: 10000 } } } },
