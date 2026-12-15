@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { timingSafeEqual } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import Fastify from "fastify";
 import { createDatabasePool } from "./db/pool.js";
@@ -18,6 +19,12 @@ const pool = databaseUrl ? createDatabasePool(databaseUrl) : null;
 const repository = pool ? new PostgresMissionRepository(pool) : null;
 const missions = repository ? new MissionService(repository, repository) : null;
 const apiToken = process.env.API_TOKEN;
+function validBearer(value: string | undefined): boolean {
+  if (!apiToken || !value) return false;
+  const expected = Buffer.from(apiToken);
+  const supplied = Buffer.from(value);
+  return expected.length === supplied.length && timingSafeEqual(expected, supplied);
+}
 
 app.get("/health", async () => ({
   status: "ok", service: "carlyx-core", version: "0.1.0",
@@ -35,7 +42,7 @@ app.get("/", async () => ({
 
 app.addHook("preHandler", async (request, reply) => {
   if (!request.url.startsWith("/v1/")) return;
-  if (!apiToken || request.headers.authorization !== `Bearer ${apiToken}`) {
+  if (!validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
     return reply.code(401).send({ error: "unauthorized", message: "A valid API bearer token is required." });
   }
   if (!missions || !repository) {
