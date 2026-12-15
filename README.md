@@ -69,3 +69,8 @@ Approval checks must be repeated and consumed atomically inside the database tra
 ## Security
 
 Never commit credentials, API keys, database URLs, or production secrets. Use environment variables and the hosting provider's secret manager. See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) and the draft [HTTP API contract](docs/API_CONTRACT.md). The API contract is a specification only; the routes are not implemented yet.
+
+
+## Environment adapter foundation
+
+The server has a provider-neutral adapter contract and registry. Virtual Master is the first selected environment, represented by an initial fail-closed adapter. It reports that an authenticated CARLYX agent/control channel is still required and rejects execution until that channel is verified. No undocumented Virtual Master API, ADB endpoint, or automation capability is assumed.
