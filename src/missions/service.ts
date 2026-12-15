@@ -27,7 +27,7 @@ export class MissionService {
 
   async transition(input: {
     missionId: string; toStatus: MissionStatus; expectedVersion: number;
-    reason?: string; actionDigest?: string; actorId?: string;
+    reason?: string; actionDigest?: string; actorId?: string; actorType?: 'user' | 'system' | 'agent';
   }): Promise<Mission> {
     const mission = await this.missions.findById(input.missionId);
     if (!mission) throw new Error('Mission not found.');
@@ -49,12 +49,12 @@ export class MissionService {
     const event: MissionEvent = {
       id: randomUUID(), missionId: mission.id, type: 'mission.status_changed',
       fromStatus: mission.status, toStatus: input.toStatus, occurredAt: now,
-      reason: input.reason,
+      reason: input.reason, actorType: input.actorType ?? 'system', actorId: input.actorId,
     };
     return this.missions.changeStatus({
       missionId: mission.id, expectedVersion: mission.version,
       fromStatus: mission.status, toStatus: input.toStatus,
-      reason: input.reason, event,
+      reason: input.reason, approvalActionDigest: input.actionDigest, event,
     });
   }
 }
