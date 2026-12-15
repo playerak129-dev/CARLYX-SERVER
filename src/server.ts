@@ -97,7 +97,7 @@ app.post<{ Params: { id: string }; Body: { toStatus: MissionStatus; expectedVers
 });
 
 const rawPort = process.env.PORT ?? "3000";
-if (!/^\\d+$/.test(rawPort)) throw new Error("PORT must contain only digits.");
+if (!/^[0-9]+$/.test(rawPort)) throw new Error("PORT must contain only digits.");
 const port = Number(rawPort);
 const host = process.env.HOST ?? "0.0.0.0";
 if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be a valid TCP port.");
