@@ -8,6 +8,12 @@ Integrate Virtual Master as the first execution environment without coupling the
 - The Virtual Master adapter is intentionally non-operational until a supported control channel is verified.
 - No claim is made that Virtual Master exposes a public API, network ADB, or remote-control endpoint.
 
+## Public documentation and licensing findings
+- The public product page describes an isolated Android guest and supported Android versions, but does not publish a developer SDK, control API, or remote automation contract.
+- The published Terms of Service currently limit the license to non-commercial use and prohibit reverse engineering, decompilation, and disassembly, subject to applicable law. CARLYX must not depend on reverse engineering or modify the product. Commercial deployment must not rely on Virtual Master unless the provider grants written permission or a suitable license.
+- Android's platform Virtualization Framework is a separate Android system API; its documented VM management APIs require restricted privileged permissions and are not a substitute for a public Virtual Master SDK.
+- Therefore the adapter remains disabled. The preferred practical fallback is a separate Android companion on a user-controlled device, or an emulator with documented control tooling. Keep the core provider-neutral.
+
 ## Integration gates
 
 ### Gate 1 — Discover supported control surface
