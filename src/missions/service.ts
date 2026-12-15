@@ -18,7 +18,7 @@ export class MissionService {
     const id = randomUUID();
     const event: MissionEvent = {
       id: randomUUID(), missionId: id, type: 'mission.created',
-      toStatus: 'created', occurredAt: now, reason: 'Mission created',
+      toStatus: 'created', occurredAt: now, reason: 'Mission created', actorType: 'system',
     };
     return this.missions.createWithEvent({
       id, goal: normalizedGoal, approvalRequired: true, createdAt: now, event,
