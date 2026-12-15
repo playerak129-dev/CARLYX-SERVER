@@ -12,7 +12,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run build && node --test dist/missions/*.test.js"
+    "test": "npm run build && node --test dist/**/*.test.js"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
