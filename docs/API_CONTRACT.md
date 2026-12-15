@@ -11,6 +11,9 @@ Version: v1. Status: initial single-operator API implemented; multi-user ownersh
 
 ## Endpoints
 
+### `GET /v1/adapters`
+Returns registered adapter identifiers, environment kinds, and current readiness. Virtual Master currently reports `needs_agent` and rejects execution.
+
 ### `GET /health`
 Liveness response. Reports whether PostgreSQL persistence is configured, not whether the database is reachable.
 
