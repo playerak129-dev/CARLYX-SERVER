@@ -1,42 +1,111 @@
 import "dotenv/config";
 import Fastify from "fastify";
+import { createDatabasePool } from "./db/pool.js";
+import { checkDatabase } from "./db/health.js";
+import { PostgresMissionRepository } from "./missions/postgres-repository.js";
+import { MissionService } from "./missions/service.js";
+import { MISSION_STATUSES } from "./missions/types.js";
+import type { MissionStatus } from "./missions/types.js";
 
 const app = Fastify({
-  logger: {
-    level: process.env.LOG_LEVEL ?? "info",
-  },
+  logger: { level: process.env.LOG_LEVEL ?? "info" },
+  bodyLimit: 1024 * 1024,
 });
 
+const databaseUrl = process.env.DATABASE_URL;
+const pool = databaseUrl ? createDatabasePool(databaseUrl) : null;
+const repository = pool ? new PostgresMissionRepository(pool) : null;
+const missions = repository ? new MissionService(repository, repository) : null;
+const apiToken = process.env.API_TOKEN;
+
 app.get("/health", async () => ({
-  status: "ok",
-  service: "carlyx-core",
-  version: "0.1.0",
-  timestamp: new Date().toISOString(),
+  status: "ok", service: "carlyx-core", version: "0.1.0",
+  persistence: pool ? "postgres" : "disabled", timestamp: new Date().toISOString(),
+}));
+app.get("/health/ready", async (_request, reply) => {
+  if (!pool) return reply.code(503).send({ status: "not_ready", reason: "DATABASE_URL is not configured." });
+  const ready = await checkDatabase(pool);
+  return reply.code(ready ? 200 : 503).send({ status: ready ? "ready" : "not_ready", database: ready ? "connected" : "unavailable" });
+});
+app.get("/", async () => ({
+  name: "CARLYX CORE", description: "Central mission orchestration server",
+  status: "running", health: "/health", readiness: "/health/ready",
 }));
 
-app.get("/", async () => ({
-  name: "CARLYX CORE",
-  description: "Central mission orchestration server",
-  status: "running",
-  health: "/health",
+app.addHook("preHandler", async (request, reply) => {
+  if (!request.url.startsWith("/v1/")) return;
+  if (!apiToken || request.headers.authorization !== `Bearer ${apiToken}`) {
+    return reply.code(401).send({ error: "unauthorized", message: "A valid API bearer token is required." });
+  }
+  if (!missions || !repository) {
+    return reply.code(503).send({ error: "database_unavailable", message: "Mission persistence is not configured." });
+  }
+});
+
+app.post<{ Body: { goal?: string } }>("/v1/missions", {
+  schema: { body: { type: "object", additionalProperties: false, required: ["goal"], properties: { goal: { type: "string", minLength: 1, maxLength: 10000 } } } },
+}, async (request, reply) => {
+  const mission = await missions!.create(request.body.goal!);
+  return reply.code(201).send({ mission });
+});
+
+app.get<{ Querystring: { limit?: number; cursor?: string; status?: MissionStatus } }>("/v1/missions", {
+  schema: { querystring: { type: "object", additionalProperties: false, properties: {
+    limit: { type: "integer", minimum: 1, maximum: 100 }, cursor: { type: "string", maxLength: 2048 },
+    status: { type: "string", enum: [...MISSION_STATUSES] },
+  } } },
+}, async (request) => repository!.list({
+  limit: request.query.limit ?? 25, cursor: request.query.cursor, status: request.query.status,
 }));
+
+app.get<{ Params: { id: string } }>("/v1/missions/:id", {
+  schema: { params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
+}, async (request, reply) => {
+  const mission = await repository!.findById(request.params.id);
+  if (!mission) return reply.code(404).send({ error: "not_found" });
+  return { mission };
+});
+
+app.get<{ Params: { id: string }; Querystring: { limit?: number } }>("/v1/missions/:id/events", {
+  schema: {
+    params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
+    querystring: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 500 } } },
+  },
+}, async (request) => ({ events: await repository!.listEvents(request.params.id, request.query.limit ?? 100) }));
+
+app.post<{ Params: { id: string }; Body: { toStatus: MissionStatus; expectedVersion: number; reason?: string; actionDigest?: string } }>("/v1/missions/:id/transitions", {
+  schema: {
+    params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
+    body: { type: "object", additionalProperties: false, required: ["toStatus", "expectedVersion"], properties: {
+      toStatus: { type: "string", enum: [...MISSION_STATUSES] }, expectedVersion: { type: "integer", minimum: 1 },
+      reason: { type: "string", maxLength: 2000 }, actionDigest: { type: "string", minLength: 1, maxLength: 256 },
+    } },
+  },
+}, async (request, reply) => {
+  try {
+    const mission = await missions!.transition({
+      missionId: request.params.id, toStatus: request.body.toStatus,
+      expectedVersion: request.body.expectedVersion, reason: request.body.reason,
+      actionDigest: request.body.actionDigest, actorType: "user",
+    });
+    return { mission };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Mission transition failed.";
+    const status = message === "Mission not found." ? 404 : /changed since|concurrently/i.test(message) ? 409 : 400;
+    return reply.code(status).send({ error: "transition_rejected", message });
+  }
+});
 
 const rawPort = process.env.PORT ?? "3000";
-if (!/^\\d+$/.test(rawPort)) {
-  throw new Error("PORT must contain only digits.");
-}
-
+if (!/^\\d+$/.test(rawPort)) throw new Error("PORT must contain only digits.");
 const port = Number(rawPort);
 const host = process.env.HOST ?? "0.0.0.0";
+if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be a valid TCP port.");
 
-if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
-  throw new Error("PORT must be a valid TCP port.");
-}
-
-try {
-  await app.listen({ port, host });
-} catch (error) {
+try { await app.listen({ port, host }); }
+catch (error) {
   app.log.error(error, "Failed to start CARLYX CORE");
+  if (pool) await pool.end();
   process.exitCode = 1;
 }
 
@@ -45,14 +114,13 @@ const shutdown = async (signal: string) => {
   if (isShuttingDown) return;
   isShuttingDown = true;
   app.log.info({ signal }, "Shutting down CARLYX CORE");
-
   try {
     await app.close();
+    if (pool) await pool.end();
   } catch (error) {
     app.log.error(error, "Error during graceful shutdown");
     process.exitCode = 1;
   }
 };
-
 process.once("SIGINT", () => void shutdown("SIGINT"));
 process.once("SIGTERM", () => void shutdown("SIGTERM"));
