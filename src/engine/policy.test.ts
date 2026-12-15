@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { evaluateAction } from "./policy.js";
-const action = (command: string, risk: "read_only" | "reversible" | "sensitive" | "irreversible" = "read_only") => ({ id: "a1", title: "test", risk, command, parameters: {}, idempotencyKey: "idem-1", digest: "sha256:test" });
-test("allows explicitly classified read-only commands without approval", () => { assert.deepEqual(evaluateAction(action("inspect_status")), { allowed: true, requiresApproval: false }); });
-test("requires approval for allowlisted reversible actions", () => { assert.deepEqual(evaluateAction(action("open_app", "reversible")), { allowed: true, requiresApproval: true }); });
-test("blocks unknown commands regardless of model classification", () => { assert.equal(evaluateAction(action("run_shell", "read_only")).allowed, false); });
-test("blocks mismatched risk classifications", () => { assert.equal(evaluateAction(action("open_app", "read_only")).allowed, false); });
+import { sealAction } from "./digest.js";
+const make = (command: string, risk: "read_only" | "reversible" | "sensitive" | "irreversible" = "read_only", parameters: Record<string, unknown> = {}) => sealAction("mission-1", { id: "a1", title: "test", risk, command, parameters, idempotencyKey: "idem-1" });
+test("allows explicitly classified read-only commands without approval", () => { assert.deepEqual(evaluateAction(make("inspect_status")), { allowed: true, requiresApproval: false }); });
+test("requires approval for allowlisted reversible actions", () => { assert.deepEqual(evaluateAction(make("open_app", "reversible", { packageName: "com.example.app" })), { allowed: true, requiresApproval: true }); });
+test("blocks unknown commands regardless of model classification", () => { assert.equal(evaluateAction(make("run_shell", "read_only")).allowed, false); });
+test("blocks mismatched risk classifications", () => { assert.equal(evaluateAction(make("open_app", "read_only", { packageName: "com.example.app" })).allowed, false); });
+test("blocks unexpected parameters", () => { assert.equal(evaluateAction(make("inspect_status", "read_only", { shell: "whoami" })).allowed, false); });
+test("blocks non-HTTPS navigation", () => { assert.equal(evaluateAction(make("navigate", "reversible", { url: "javascript:alert(1)" })).allowed, false); });
