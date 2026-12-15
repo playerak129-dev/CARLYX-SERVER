@@ -1,0 +1,18 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { AdapterRegistry } from "../adapters/registry.js";
+import type { EnvironmentAdapter } from "../adapters/types.js";
+import { MissionRunner } from "./runner.js";
+import type { CheckpointStore, ExecutionCheckpoint, MissionPlan } from "./contracts.js";
+function harness(approved: boolean, verified: boolean) {
+ const records = new Map<string, ExecutionCheckpoint>();
+ const checkpoints: CheckpointStore = { async save(value) { records.set(value.actionId, value); }, async get(_missionId, actionId) { return records.get(actionId) ?? null; } };
+ const adapter: EnvironmentAdapter = { providerId: "test", kind: "android_device", async status() { return { availability: "ready", message: "ready", checkedAt: new Date().toISOString() }; }, async execute() { return { accepted: true, reason: "accepted" }; } };
+ const registry = new AdapterRegistry(); registry.register(adapter);
+ const runner = new MissionRunner(registry, checkpoints, { async consume() { return approved ? { approved: true, approvalId: "approval-1" } : { approved: false }; }, }, { async verify() { return { verified, ...(verified ? { evidence: "test evidence" } : { reason: "verification failed" }) }; } });
+ return { runner, records };
+}
+const plan: MissionPlan = { missionId: "mission-1", summary: "test", createdAt: new Date().toISOString(), steps: [{ id: "step-1", title: "Open app", risk: "reversible", command: "open_app", parameters: {}, idempotencyKey: "idem-1", digest: "sha256:one" }] };
+test("runner blocks reversible actions without exact approval", async () => { const h = harness(false, true); const result = await h.runner.run(plan, "test"); assert.equal(result.blocked.length, 1); assert.equal(h.records.get("step-1")?.status, "awaiting_approval"); });
+test("runner only marks action complete after verification", async () => { const h = harness(true, true); const result = await h.runner.run(plan, "test"); assert.deepEqual(result.completed, ["step-1"]); assert.equal(h.records.get("step-1")?.status, "succeeded"); });
+test("runner does not report success when verification fails", async () => { const h = harness(true, false); const result = await h.runner.run(plan, "test"); assert.equal(result.failed.length, 1); assert.equal(result.completed.length, 0); });
