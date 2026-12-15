@@ -29,6 +29,7 @@ export interface Mission {
   steps: MissionStep[];
   createdAt: string;
   updatedAt: string;
+  version: number;
 }
 
 export interface MissionEvent {
