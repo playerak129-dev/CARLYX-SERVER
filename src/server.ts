@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { randomUUID } from "node:crypto";
 import Fastify from "fastify";
 import { createDatabasePool } from "./db/pool.js";
 import { checkDatabase } from "./db/health.js";
@@ -64,6 +65,28 @@ app.get<{ Params: { id: string } }>("/v1/missions/:id", {
   const mission = await repository!.findById(request.params.id);
   if (!mission) return reply.code(404).send({ error: "not_found" });
   return { mission };
+});
+
+app.post<{ Params: { id: string }; Body: { actionDigest: string; decision: "approved" | "rejected"; expiresAt?: string } }>("/v1/missions/:id/approvals", {
+  schema: {
+    params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
+    body: { type: "object", additionalProperties: false, required: ["actionDigest", "decision"], properties: {
+      actionDigest: { type: "string", minLength: 1, maxLength: 256 },
+      decision: { type: "string", enum: ["approved", "rejected"] },
+      expiresAt: { type: "string", format: "date-time" },
+    } },
+  },
+}, async (request, reply) => {
+  const existing = await repository!.findById(request.params.id);
+  if (!existing) return reply.code(404).send({ error: "not_found" });
+  if (existing.status === "completed" || existing.status === "failed") {
+    return reply.code(409).send({ error: "mission_terminal", message: "A terminal mission cannot receive new approvals." });
+  }
+  await repository!.recordDecision({
+    id: randomUUID(), missionId: request.params.id, actionDigest: request.body.actionDigest,
+    decision: request.body.decision, decidedBy: "api-token-holder", expiresAt: request.body.expiresAt,
+  });
+  return reply.code(201).send({ recorded: true, decision: request.body.decision });
 });
 
 app.get<{ Params: { id: string }; Querystring: { limit?: number } }>("/v1/missions/:id/events", {
