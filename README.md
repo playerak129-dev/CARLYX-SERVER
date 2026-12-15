@@ -68,4 +68,4 @@ Approval checks must be repeated and consumed atomically inside the database tra
 
 ## Security
 
-Never commit credentials, API keys, database URLs, or production secrets. Use environment variables and the hosting provider's secret manager. See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
+Never commit credentials, API keys, database URLs, or production secrets. Use environment variables and the hosting provider's secret manager. See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) and the draft [HTTP API contract](docs/API_CONTRACT.md). The API contract is a specification only; the routes are not implemented yet.
