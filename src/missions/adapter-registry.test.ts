@@ -26,6 +26,7 @@ test("Virtual Master adapter fails closed until a verified agent is paired", asy
     missionId: "mission-1",
     approvalId: "approval-1",
     actionDigest: "digest",
+    idempotencyKey: "idem-1",
     command: "open_app",
     parameters: { packageName: "example.app" }
   });
