@@ -18,8 +18,9 @@ export interface AdapterStatus {
 export interface ApprovedAction {
   actionId: string;
   missionId: string;
-  approvalId: string;
+  approvalId?: string;
   actionDigest: string;
+  idempotencyKey: string;
   command: string;
   parameters: Record<string, unknown>;
 }
