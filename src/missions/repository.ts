@@ -18,6 +18,7 @@ export interface ChangeMissionStatusInput {
   fromStatus: MissionStatus;
   toStatus: MissionStatus;
   reason?: string;
+  approvalActionDigest?: string;
   event: MissionEvent;
 }
 
@@ -25,6 +26,7 @@ export interface MissionRepository {
   createWithEvent(input: CreateMissionInput & { event: MissionEvent }): Promise<Mission>;
   findById(id: string): Promise<Mission | null>;
   list(input: { limit: number; cursor?: string; status?: MissionStatus }): Promise<{ items: Mission[]; nextCursor?: string }>;
+  /** Must atomically verify and consume an approval when moving a protected mission to running. */
   changeStatus(input: ChangeMissionStatusInput): Promise<Mission>;
   replaceSteps(missionId: string, steps: MissionStep[]): Promise<void>;
   appendEvent(event: MissionEvent): Promise<void>;
