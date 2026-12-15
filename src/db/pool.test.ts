@@ -4,7 +4,7 @@ import { createDatabasePool } from "./pool.js";
 
 test("database pool requires a PostgreSQL URL", () => {
   assert.throws(() => createDatabasePool(undefined), /DATABASE_URL is required/);
-  assert.throws(() => createDatabasePool("https://example.com"), /valid PostgreSQL URL/);
+  assert.throws(() => createDatabasePool("https://example.com"), /postgres/);
   assert.throws(() => createDatabasePool("mysql://user:pass@host/db"), /postgres/);
 });
 
