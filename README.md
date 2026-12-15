@@ -1,76 +1,65 @@
 # CARLYX CORE SERVER
 
-Central backend for CARLYX AI VM. The server is designed to remain independent from any Android virtualization provider.
+Provider-neutral mission orchestration backend for CARLYX AI VM.
 
 ## Stack
-
 - Node.js 20+
 - TypeScript
 - Fastify
-- PostgreSQL / Neon-compatible schema
+- PostgreSQL / Neon
+- Provider-neutral environment adapter contract
 
-## Local development
-
+## Local setup
 ```bash
 npm install
 cp .env.example .env
+# Configure DATABASE_URL and API_TOKEN in .env
 npm run dev
-``
+```
 
-Health endpoints: `GET /` and `GET /health`.
-
-## Build and verification
-
+## Verification
 ```bash
 npm run typecheck
-npm run build
 npm test
 npm start
-``
+```
 
-GitHub Actions runs type-checking, build, and tests on pushes and pull requests to main.
+GitHub Actions type-checks, builds, and runs unit tests on pushes and pull requests to main.
 
-## Implemented foundation
+## Implemented
+- PostgreSQL pool with TLS verification, bounded pool configuration, and readiness probe.
+- PostgreSQL mission repository with transactional creation, status transitions, audit events, optimistic version checks, steps, and approval consumption.
+- Mission API protected by a bearer token.
+- Mission creation, listing, retrieval, event history, explicit approval recording, and state transition routes.
+- Constant-time bearer token comparison.
+- Persistent execution checkpoint schema and PostgreSQL checkpoint store.
+- Single-use PostgreSQL approval gate.
+- Provider-neutral planner, policy, verifier, checkpoint, and runner contracts.
+- Deny-by-default action allowlist; unknown commands are blocked.
+- Runner requires exact-digest approval for allowlisted reversible actions and independent verification before marking success.
+- Virtual Master adapter registered but intentionally fail-closed pending a verified agent/control channel.
+- Unit tests for transitions, repository service policy, adapter behavior, execution policy, runner behavior, and database configuration.
 
-- Fastify bootstrap with strict TCP port validation and graceful shutdown.
-- Typed mission, step, event, and lifecycle contracts.
-- Deterministic state-transition policy with approval gating.
-- Mission application service with input validation, version checks, and approval lookup.
-- Repository interfaces defining the persistence boundary and transactional requirements.
-- Initial PostgreSQL migration for missions, steps, audit events, and approvals.
-- Security model covering trust boundaries, approvals, Android agent credentials, and database controls.
-- Unit tests for lifecycle transition rules.
+## Runtime configuration
+- `DATABASE_URL`: Neon PostgreSQL connection string; required for mission API.
+- `API_TOKEN`: long random bearer token; required for all /v1 API routes.
+- `DB_POOL_MAX`: optional integer from 1 to 20; defaults to 5.
+- `HOST`, `PORT`, `LOG_LEVEL`: standard server settings.
 
-## Important implementation boundary
+Never commit credentials. Configure production values through the hosting provider's secret manager.
 
-The PostgreSQL migration and repository interfaces are committed, but no database has been provisioned or connected. No concrete PostgreSQL repository adapter or HTTP mission routes exist yet. The mission service is therefore not wired into the running Fastify server. Mission data is not yet operationally persistent.
+## API
+- `GET /health`: liveness.
+- `GET /health/ready`: database readiness.
+- `GET /v1/adapters`: registered adapter availability.
+- `POST /v1/missions`: create a mission.
+- `GET /v1/missions`: list missions.
+- `GET /v1/missions/:id`: retrieve a mission.
+- `GET /v1/missions/:id/events`: audit history.
+- `POST /v1/missions/:id/approvals`: record an explicit action approval.
+- `POST /v1/missions/:id/transitions`: apply a validated lifecycle transition.
 
-Approval checks must be repeated and consumed atomically inside the database transaction that changes a protected mission to running. The repository contract explicitly requires this; a preliminary approval lookup alone is not sufficient.
+See [API contract](docs/API_CONTRACT.md), [security model](docs/SECURITY_MODEL.md), [execution engine](docs/EXECUTION_ENGINE.md), and [Virtual Master integration plan](docs/VIRTUAL_MASTER_INTEGRATION_PLAN.md).
 
-## Architecture principles
-
-- The server owns mission state and authorization.
-- AI models propose plans and actions; deterministic server policies authorize them.
-- Sensitive or irreversible actions require explicit user approval bound to the exact action.
-- State transitions and audit events are committed atomically.
-- Optimistic concurrency prevents stale workers from overwriting newer mission state.
-- Android agents connect through authenticated APIs; the server does not assume undocumented Virtual Master APIs.
-
-## Planned modules
-
-1. PostgreSQL adapter and migrations runner
-2. Authenticated mission HTTP API
-3. Policy and approval engine
-4. Checkpoints, retries, and recovery
-5. Provider-neutral AI adapter
-6. Android agent gateway
-7. Observability and control center
-
-## Security
-
-Never commit credentials, API keys, database URLs, or production secrets. Use environment variables and the hosting provider's secret manager. See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) and the draft [HTTP API contract](docs/API_CONTRACT.md). The API contract is a specification only; the routes are not implemented yet.
-
-
-## Environment adapter foundation
-
-The server has a provider-neutral adapter contract and registry. Virtual Master is the first selected environment, represented by an initial fail-closed adapter. It reports that an authenticated CARLYX agent/control channel is still required and rejects execution until that channel is verified. No undocumented Virtual Master API, ADB endpoint, or automation capability is assumed.
+## Explicit non-goals / current limitations
+This is not yet a fully autonomous production agent. The engine contracts and runner are implemented, but a production planner provider, authenticated Android companion agent, real action verifier, mission-level budgets, distributed rate limiting, multi-user identity/ownership, and deployment configuration remain outstanding. The current API token model is single-operator only. Virtual Master is not executable until its control channel is verified. No Android guest is controlled by this server today.
