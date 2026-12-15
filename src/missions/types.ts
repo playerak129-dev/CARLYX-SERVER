@@ -39,4 +39,6 @@ export interface MissionEvent {
   toStatus: MissionStatus;
   occurredAt: string;
   reason?: string;
+  actorType: "user" | "system" | "agent";
+  actorId?: string;
 }
