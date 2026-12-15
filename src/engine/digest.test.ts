@@ -6,6 +6,7 @@ test("action digest is stable regardless of object key order", () => {
  const a = sealAction("mission-1", base);
  const b = sealAction("mission-1", { ...base, parameters: { packageName: "com.example.app" } });
  assert.equal(a.digest, b.digest);
+ assert.equal(computeActionDigest("mission-1", a), a.digest);
 });
 test("changing a target changes the digest", () => {
  const a = sealAction("mission-1", base);
