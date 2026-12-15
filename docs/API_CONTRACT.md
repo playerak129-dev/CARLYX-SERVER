@@ -1,43 +1,44 @@
-# CARLYX CORE — HTTP API Contract (Draft)
+# CARLYX CORE — HTTP API Contract
 
-Version: v1. This document defines the intended API surface; endpoints are not yet implemented.
+Version: v1. Status: initial single-operator API implemented; multi-user ownership is not yet implemented.
 
-## Rules
-- All endpoints except `/health` require authenticated owner credentials.
-- Requests and responses use JSON and UTF-8.
-- Enforce request-size limits, schema validation, rate limits, and per-owner authorization.
-- Never accept a client-supplied mission owner, approval state, or privileged execution permission.
-- Use opaque UUIDs and never expose database credentials or internal provider secrets.
-- Return stable error codes; do not return stack traces to clients.
+## Authentication and runtime
+- `/health` and `/health/ready` are public operational endpoints.
+- Every `/v1/*` endpoint requires `Authorization: Bearer <API_TOKEN>`.
+- The API is disabled when `API_TOKEN` or `DATABASE_URL` is absent (requests receive 401 or 503).
+- Configure both values as deployment secrets. Never commit or log them.
+- This is a single-operator token model, not a multi-tenant identity system. Do not expose the API publicly until rate limiting, per-user identity, ownership checks, and credential rotation are implemented.
 
 ## Endpoints
 
-### `POST /api/v1/missions`
-Create a mission from `{ "goal": "..." }`. The server normalizes and validates the goal, sets the initial state to `created`, assigns the authenticated owner, and writes the initial audit event in the same transaction.
+### `GET /health`
+Liveness response. Reports whether PostgreSQL persistence is configured, not whether the database is reachable.
 
-### `GET /api/v1/missions?status=&limit=&cursor=`
-Return only missions owned by the authenticated user. Enforce a bounded page size (default 20, maximum 100) and stable cursor pagination.
+### `GET /health/ready`
+Checks the PostgreSQL connection and returns 200 only when the database is reachable and configured.
 
-### `GET /api/v1/missions/:missionId`
-Return one mission, its steps, current version, and safe summary fields. Never return secrets or raw credentials stored in metadata.
+### `POST /v1/missions`
+Body: `{ "goal": "..." }`. Creates a mission in `created` state and writes its initial audit event atomically. Goal length: 1–10,000 characters.
 
-### `GET /api/v1/missions/:missionId/events?limit=`
-Return a bounded, chronological audit history for an owned mission.
+### `GET /v1/missions?status=&limit=&cursor=`
+Returns a bounded page (1–100, default 25) with stable cursor pagination. Optional status filter.
 
-### `POST /api/v1/missions/:missionId/approvals`
-Create an approval decision for a specific action digest. Require an explicit authenticated user action; record the actor, decision, expiry, and digest. Approval is not transferable to a changed action.
+### `GET /v1/missions/:id`
+Returns a mission and its ordered steps.
 
-### `POST /api/v1/missions/:missionId/transitions`
-Accept `{ "toStatus": "...", "expectedVersion": 3, "reason": "...", "actionDigest": "..." }`. The server validates the state transition, checks ownership, and uses optimistic concurrency. Moving a protected mission to `running` must atomically verify and consume an unexpired approval for the exact digest while updating mission state and appending the audit event.
+### `GET /v1/missions/:id/events?limit=`
+Returns up to 500 audit events, newest first.
 
-## Error model
-- `400 VALIDATION_ERROR`: malformed or invalid input.
-- `401 UNAUTHENTICATED`: no valid identity.
-- `403 FORBIDDEN`: caller lacks ownership or permission.
-- `404 NOT_FOUND`: mission does not exist or is not visible to caller.
-- `409 STATE_CONFLICT`: invalid transition, stale version, or approval conflict.
-- `429 RATE_LIMITED`: caller exceeded configured limits.
-- `503 DEPENDENCY_UNAVAILABLE`: database or required dependency unavailable.
+### `POST /v1/missions/:id/approvals`
+Body: `{ "actionDigest": "...", "decision": "approved" | "rejected", "expiresAt": "optional ISO-8601" }`. This endpoint records the explicit decision made by the authenticated API-token holder. An approval is bound to one exact action digest and can be consumed once.
 
-## Not in v1
-Mission execution tools, LLM prompt endpoints, Android device control, arbitrary shell access, and public agent registration are deliberately excluded until authentication, policy enforcement, audit logging, and credential rotation are implemented.
+### `POST /v1/missions/:id/transitions`
+Body: `{ "toStatus": "...", "expectedVersion": 3, "reason": "optional", "actionDigest": "required for protected execution" }`. Validates state transitions and optimistic concurrency. A protected transition to `running` consumes an unexpired matching approval in the same database transaction as the status update and audit event.
+
+## Security boundaries and known gaps
+- SQL is parameterized; database secrets are not returned by API handlers.
+- Mission state updates use optimistic version checks.
+- Approval consumption, status change, and audit-event insertion are atomic.
+- Current API does not yet implement multi-user identity/ownership, rate limiting, external executor authorization, or device pairing.
+- Mission execution tools, LLM prompt endpoints, Android device control, arbitrary shell access, and public agent registration remain excluded.
+- Do not enable production traffic until the remaining controls and deployment secrets are configured and reviewed.
