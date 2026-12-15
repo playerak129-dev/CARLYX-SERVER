@@ -22,7 +22,7 @@ export interface ChangeMissionStatusInput {
 }
 
 export interface MissionRepository {
-  create(input: CreateMissionInput): Promise<Mission>;
+  createWithEvent(input: CreateMissionInput & { event: MissionEvent }): Promise<Mission>;
   findById(id: string): Promise<Mission | null>;
   list(input: { limit: number; cursor?: string; status?: MissionStatus }): Promise<{ items: Mission[]; nextCursor?: string }>;
   changeStatus(input: ChangeMissionStatusInput): Promise<Mission>;
