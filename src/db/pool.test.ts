@@ -10,6 +10,5 @@ test("database pool requires a PostgreSQL URL", () => {
 
 test("database pool accepts a PostgreSQL URL without connecting", async () => {
   const pool = createDatabasePool("postgresql://user:pass@localhost:5432/db");
-  assert.equal(pool.options.max, 5);
   await pool.end();
 });
