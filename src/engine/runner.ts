@@ -2,6 +2,7 @@ import type { AdapterRegistry } from "../adapters/registry.js";
 import type { ApprovedAction } from "../adapters/types.js";
 import type { ActionVerifier, ApprovalGate, CheckpointStore, MissionPlan } from "./contracts.js";
 import { evaluateAction } from "./policy.js";
+import { computeActionDigest } from "./digest.js";
 export interface RunnerResult { missionId: string; completed: string[]; blocked: Array<{ actionId: string; reason: string }>; failed: Array<{ actionId: string; reason: string }>; }
 export class MissionRunner {
   constructor(private readonly adapters: AdapterRegistry, private readonly checkpoints: CheckpointStore, private readonly approvals: ApprovalGate, private readonly verifier: ActionVerifier) {}
@@ -15,6 +16,12 @@ export class MissionRunner {
       const prior = await this.checkpoints.get(plan.missionId, action.id);
       if (prior?.status === "succeeded") { result.completed.push(action.id); continue; }
       if (prior?.status === "running") { result.blocked.push({ actionId: action.id, reason: "Previous execution is unresolved; reconcile before retrying." }); continue; }
+      if (computeActionDigest(plan.missionId, action) !== action.digest) {
+        const reason = "Action digest does not match its canonical payload; approval cannot be trusted.";
+        await this.save(plan.missionId, action.id, "blocked", prior?.attempts ?? 0, reason);
+        result.blocked.push({ actionId: action.id, reason });
+        continue;
+      }
       const policy = evaluateAction(action);
       if (!policy.allowed) {
         await this.save(plan.missionId, action.id, "blocked", prior?.attempts ?? 0, policy.reason);
