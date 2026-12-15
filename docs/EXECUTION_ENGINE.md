@@ -2,11 +2,12 @@
 
 ## Flow
 1. A planner implementation converts a goal into a typed MissionPlan.
-2. Deterministic policy checks each command against an explicit allowlist and risk classification.
-3. The runner checks adapter readiness before execution.
-4. Reversible actions require a single-use approval bound to the exact action digest.
-5. A checkpoint is written before and after execution.
-6. A verifier must provide evidence before the runner records success.
+2. The server computes a canonical SHA-256 digest over mission ID, action ID, command, risk, parameters, and idempotency key; it does not trust a planner-supplied digest.
+3. Deterministic policy checks each command and exact parameter shape against an explicit allowlist and risk classification.
+4. The runner checks adapter readiness before execution.
+5. Reversible actions require a single-use approval bound to the exact action digest.
+6. A checkpoint is written before and after execution.
+7. A verifier must provide evidence before the runner records success.
 
 ## Fail-closed rules
 - Unknown commands are blocked.
