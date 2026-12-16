@@ -65,7 +65,8 @@ function hasUiSession(request: { headers: { cookie?: string } }): boolean {
 function sameOrigin(request: { headers: { origin?: string; host?: string } }): boolean {
   const origin = request.headers.origin;
   if (!origin) return true;
-  const host = request.headers.host ?? "";\n  return origin === `https://${host}` || (process.env.NODE_ENV !== "production" && origin === `http://${host}`);
+  const host = request.headers.host ?? "";
+  return origin === `https://${host}` || (process.env.NODE_ENV !== "production" && origin === `http://${host}`);
 }
 
 function validBearer(value: string | undefined): boolean {
@@ -89,8 +90,23 @@ app.get("/", async (_request, reply) => {
   return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(page);
 });
 
+app.get("/app.js", async (_request, reply) => {
+  const script = await readFile(new URL("../web/app.js", import.meta.url));
+  return reply.type("text/javascript; charset=utf-8").header("Cache-Control", "no-store").send(script);
+});
+
 app.addHook("preHandler", async (request, reply) => {
-  if (!request.url.startsWith("/v1/")) return;
+  const pathname = request.url.split("?")[0] ?? request.url;
+  if (pathname.startsWith("/ui/")) {
+    if (pathname === "/ui/session") return;
+    if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_rejected" });
+    if (!hasUiSession(request)) return reply.code(401).send({ error: "ui_session_required" });
+    if (!pool || !agents || !missions || !repository) {
+      return reply.code(503).send({ error: "database_unavailable", message: "Persistent services are not configured." });
+    }
+    return;
+  }
+  if (!pathname.startsWith("/v1/")) return;
   const now = Date.now();
   const key = request.ip;
   const bucket = rateBuckets.get(key);
@@ -98,7 +114,6 @@ app.addHook("preHandler", async (request, reply) => {
   else if (bucket.count >= 60) return reply.code(429).header("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000))).send({ error: "rate_limited" });
   else bucket.count += 1;
   if (rateBuckets.size > 10_000) for (const [ip, value] of rateBuckets) if (value.resetAt <= now) rateBuckets.delete(ip);
-  const pathname = request.url.split("?")[0] ?? request.url;
   const isPairingRequest = pathname === "/v1/agents/pair";
   const pathParts = pathname.split("/");
   const isAgentHeartbeat = pathParts.length === 5 && pathParts[1] === "v1" && pathParts[2] === "agents" && pathParts[4] === "heartbeat";
@@ -112,7 +127,6 @@ app.addHook("preHandler", async (request, reply) => {
     return reply.code(503).send({ error: "database_unavailable", message: "Mission persistence is not configured." });
   }
 });
-
 
 app.get("/ui/session", async request => ({ authenticated: hasUiSession(request) }));
 app.post<{ Body: { accessKey: string } }>("/ui/session", {
