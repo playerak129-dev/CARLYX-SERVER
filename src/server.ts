@@ -10,6 +10,8 @@ import { MISSION_STATUSES } from "./missions/types.js";
 import type { MissionStatus } from "./missions/types.js";
 import { AdapterRegistry } from "./adapters/registry.js";
 import { VirtualMasterAdapter } from "./adapters/virtual-master/adapter.js";
+import { OpenAICompatiblePlannerProvider } from "./planner/openai-compatible-provider.js";
+import { PlannerService } from "./planner/service.js";
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? "info" },
@@ -23,6 +25,12 @@ const missions = repository ? new MissionService(repository, repository) : null;
 const apiToken = process.env.API_TOKEN;
 const adapters = new AdapterRegistry();
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+const plannerBaseUrl = process.env.PLANNER_API_BASE_URL;
+const plannerApiKey = process.env.PLANNER_API_KEY;
+const plannerModel = process.env.PLANNER_MODEL;
+const planner = plannerBaseUrl && plannerApiKey && plannerModel
+  ? new PlannerService(new OpenAICompatiblePlannerProvider({ baseUrl: plannerBaseUrl, apiKey: plannerApiKey, model: plannerModel }))
+  : null;
 adapters.register(new VirtualMasterAdapter());
 function validBearer(value: string | undefined): boolean {
   if (!apiToken || !value) return false;
@@ -67,6 +75,22 @@ app.get("/v1/adapters", async () => ({
     providerId: adapter.providerId, kind: adapter.kind, status: await adapter.status(),
   }))),
 }));
+
+app.post<{ Body: { goal: string; context?: Record<string, unknown> } }>("/v1/planner/draft", {
+  schema: { body: { type: "object", additionalProperties: false, required: ["goal"], properties: {
+    goal: { type: "string", minLength: 3, maxLength: 10000 },
+    context: { type: "object", maxProperties: 30 },
+  } } },
+}, async (request, reply) => {
+  if (!planner) return reply.code(503).send({ error: "planner_not_configured", message: "Configure PLANNER_API_BASE_URL, PLANNER_API_KEY and PLANNER_MODEL." });
+  try {
+    const result = await planner.createDraft({ goal: request.body.goal, context: request.body.context });
+    return { ...result, executionStarted: false };
+  } catch (error) {
+    request.log.error({ err: error }, "Planner draft failed");
+    return reply.code(502).send({ error: "planner_provider_failed", message: "The planning provider failed or returned invalid output. No action was executed." });
+  }
+});
 
 app.post<{ Body: { goal?: string } }>("/v1/missions", {
   schema: { body: { type: "object", additionalProperties: false, required: ["goal"], properties: { goal: { type: "string", minLength: 1, maxLength: 10000 } } } },
