@@ -22,6 +22,7 @@ const repository = pool ? new PostgresMissionRepository(pool) : null;
 const missions = repository ? new MissionService(repository, repository) : null;
 const apiToken = process.env.API_TOKEN;
 const adapters = new AdapterRegistry();
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 adapters.register(new VirtualMasterAdapter());
 function validBearer(value: string | undefined): boolean {
   if (!apiToken || !value) return false;
@@ -46,6 +47,13 @@ app.get("/", async () => ({
 
 app.addHook("preHandler", async (request, reply) => {
   if (!request.url.startsWith("/v1/")) return;
+  const now = Date.now();
+  const key = request.ip;
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) rateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+  else if (bucket.count >= 60) return reply.code(429).header("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000))).send({ error: "rate_limited" });
+  else bucket.count += 1;
+  if (rateBuckets.size > 10_000) for (const [ip, value] of rateBuckets) if (value.resetAt <= now) rateBuckets.delete(ip);
   if (!validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
     return reply.code(401).send({ error: "unauthorized", message: "A valid API bearer token is required." });
   }
@@ -111,7 +119,11 @@ app.get<{ Params: { id: string }; Querystring: { limit?: number } }>("/v1/missio
     params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
     querystring: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 500 } } },
   },
-}, async (request) => ({ events: await repository!.listEvents(request.params.id, request.query.limit ?? 100) }));
+}, async (request, reply) => {
+  const mission = await repository!.findById(request.params.id);
+  if (!mission) return reply.code(404).send({ error: "not_found" });
+  return { events: await repository!.listEvents(request.params.id, request.query.limit ?? 100) };
+});
 
 app.post<{ Params: { id: string }; Body: { toStatus: MissionStatus; expectedVersion: number; reason?: string; actionDigest?: string } }>("/v1/missions/:id/transitions", {
   schema: {
