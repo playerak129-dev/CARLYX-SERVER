@@ -38,7 +38,7 @@ export class OpenAICompatiblePlannerProvider implements PlannerProvider {
           { role: "user", content: JSON.stringify({ goal: input.goal, context: input.context ?? {} }) },
         ],
       }),
-      signal: AbortSignal.timeout(this.config.timeoutMs),
+      signal: AbortSignal.timeout(this.config.timeoutMs ?? 30_000),
     });
     if (!response.ok) {
       const safeStatus = response.status;
