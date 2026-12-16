@@ -38,3 +38,9 @@ La première page web est un écran d'accueil et un diagnostic public en lecture
 - Diagnostic basé sur /health et /health/ready.
 - État indisponible affiché sans inventer de succès.
 - Accessibilité de base : contraste, structure sémantique, boutons utilisables au clavier.
+
+## Delivery sequence
+- Web foundation: welcome page, public diagnostics, responsive layout.
+- Identity: account creation, secure server-side sessions, ownership boundaries.
+- Onboarding: persistent setup state, device pairing, integration setup, final diagnostics.
+- Workspace: mission composer, clarification flow, approval screen, execution timeline, history.
