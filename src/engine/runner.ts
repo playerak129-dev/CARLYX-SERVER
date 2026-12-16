@@ -27,22 +27,22 @@ export class MissionRunner {
         await this.save(plan.missionId, action.id, "blocked", prior?.attempts ?? 0, policy.reason);
         result.blocked.push({ actionId: action.id, reason: policy.reason }); continue;
       }
-      let approvalId: string | undefined;
-      if (policy.requiresApproval) {
-        const approval = await this.approvals.consume({ missionId: plan.missionId, actionDigest: action.digest });
-        if (!approval.approved || !approval.approvalId) {
-          const reason = "Explicit approval for this exact action is required.";
-          await this.save(plan.missionId, action.id, "awaiting_approval", prior?.attempts ?? 0, reason);
-          result.blocked.push({ actionId: action.id, reason }); continue;
-        }
-        approvalId = approval.approvalId;
-      }
       const attempts = (prior?.attempts ?? 0) + 1;
       const claimed = await this.checkpoints.claimRunning(plan.missionId, action.id, attempts);
       if (!claimed) {
         const reason = "Another runner already owns this action checkpoint; duplicate execution prevented.";
         result.blocked.push({ actionId: action.id, reason });
         continue;
+      }
+      let approvalId: string | undefined;
+      if (policy.requiresApproval) {
+        const approval = await this.approvals.consume({ missionId: plan.missionId, actionDigest: action.digest });
+        if (!approval.approved || !approval.approvalId) {
+          const reason = "Explicit approval for this exact action is required.";
+          await this.save(plan.missionId, action.id, "awaiting_approval", attempts, reason);
+          result.blocked.push({ actionId: action.id, reason }); continue;
+        }
+        approvalId = approval.approvalId;
       }
       try {
         const approvedAction: ApprovedAction = { actionId: action.id, missionId: plan.missionId, ...(approvalId ? { approvalId } : {}), actionDigest: action.digest, command: action.command, parameters: action.parameters, idempotencyKey: action.idempotencyKey };
