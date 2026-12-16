@@ -7,7 +7,7 @@ Version: v1. Status: initial single-operator API implemented; multi-user ownersh
 - Every `/v1/*` endpoint requires `Authorization: Bearer <API_TOKEN>`.
 - The API is disabled when `API_TOKEN` or `DATABASE_URL` is absent (requests receive 401 or 503).
 - Configure both values as deployment secrets. Never commit or log them.
-- This is a single-operator token model, not a multi-tenant identity system. Do not expose the API publicly until rate limiting, per-user identity, ownership checks, and credential rotation are implemented.
+- This is a single-operator token model, not a multi-tenant identity system. A per-process in-memory limit of 60 requests per IP per minute is applied to `/v1/*`; it is not shared across instances and is not a substitute for distributed abuse protection. Do not expose the API as a multi-user service until per-user identity, ownership checks, durable rate limiting, and credential rotation are implemented.
 
 ## Endpoints
 
@@ -33,7 +33,7 @@ Returns a mission and its ordered steps.
 Returns up to 500 audit events, newest first.
 
 ### `POST /v1/missions/:id/approvals`
-Body: `{ "actionDigest": "...", "decision": "approved" | "rejected", "expiresAt": "optional ISO-8601" }`. This endpoint records the explicit decision made by the authenticated API-token holder. An approval is bound to one exact action digest and can be consumed once.
+Body: `{ "actionDigest": "...", "decision": "approved" | "rejected", "expiresAt": "optional ISO-8601" }`. This endpoint records the explicit decision made by the authenticated API-token holder. If `expiresAt` is omitted, the server assigns a five-minute expiry. Explicit expiries must be in the future and no more than 15 minutes ahead. Approval decisions are bound to one exact action digest and can be consumed once.
 
 ### `POST /v1/missions/:id/transitions`
 Body: `{ "toStatus": "...", "expectedVersion": 3, "reason": "optional", "actionDigest": "required for protected execution" }`. Validates state transitions and optimistic concurrency. A protected transition to `running` consumes an unexpired matching approval in the same database transaction as the status update and audit event.
@@ -42,6 +42,6 @@ Body: `{ "toStatus": "...", "expectedVersion": 3, "reason": "optional", "actionD
 - SQL is parameterized; database secrets are not returned by API handlers.
 - Mission state updates use optimistic version checks.
 - Approval consumption, status change, and audit-event insertion are atomic.
-- Current API does not yet implement multi-user identity/ownership, rate limiting, external executor authorization, or device pairing.
+- Multi-user identity/ownership, distributed rate limiting, external executor authorization, and device pairing are not implemented. The current in-memory per-IP limiter applies only within one server process.
 - Mission execution tools, LLM prompt endpoints, Android device control, arbitrary shell access, and public agent registration remain excluded.
 - Do not enable production traffic until the remaining controls and deployment secrets are configured and reviewed.
