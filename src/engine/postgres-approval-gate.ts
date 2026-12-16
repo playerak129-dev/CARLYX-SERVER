@@ -8,7 +8,7 @@ export class PostgresApprovalGate implements ApprovalGate {
        WHERE id = (
          SELECT id FROM mission_approvals
          WHERE mission_id = $1 AND action_digest = $2 AND decision = 'approved'
-           AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())
+           AND consumed_at IS NULL AND expires_at > NOW()
          ORDER BY decided_at DESC LIMIT 1 FOR UPDATE SKIP LOCKED
        ) RETURNING id`,
       [input.missionId, input.actionDigest],
