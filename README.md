@@ -31,7 +31,7 @@ GitHub Actions type-checks, builds, and runs unit tests on pushes and pull reque
 - PostgreSQL mission repository with transactional creation, status transitions, audit events, optimistic version checks, steps, and approval consumption.
 - Mission API protected by a bearer token.
 - Mission creation, listing, retrieval, event history, explicit approval recording, and state transition routes.
-- Constant-time bearer token comparison.
+- Constant-time bearer token comparison.\n- Per-process in-memory rate limiting for `/v1/*` (60 requests per IP per minute; not distributed).\n- Short-lived approval expiry: five-minute default, fifteen-minute maximum.
 - Persistent execution checkpoint schema and PostgreSQL checkpoint store.
 - Single-use PostgreSQL approval gate.
 - Provider-neutral planner, policy, verifier, checkpoint, and runner contracts.
@@ -62,4 +62,4 @@ Never commit credentials. Configure production values through the hosting provid
 See [API contract](docs/API_CONTRACT.md), [security model](docs/SECURITY_MODEL.md), [execution engine](docs/EXECUTION_ENGINE.md), and [Virtual Master integration plan](docs/VIRTUAL_MASTER_INTEGRATION_PLAN.md).
 
 ## Explicit non-goals / current limitations
-This is not yet a fully autonomous production agent. The engine contracts and runner are implemented, but a production planner provider, authenticated Android companion agent, real action verifier, mission-level budgets, distributed rate limiting, multi-user identity/ownership, and deployment configuration remain outstanding. The current API token model is single-operator only. Virtual Master is not executable until its control channel is verified. No Android guest is controlled by this server today.
+This is not yet a fully autonomous production agent. The engine contracts and runner are implemented, but a configured production planner provider, authenticated Android companion agent, real independent action verifier, mission-level budgets, distributed rate limiting, multi-user identity/ownership, credential rotation workflow, and deployment configuration remain outstanding. The current API token model is single-operator only. Virtual Master is not executable until its control channel is verified. No Android guest is controlled by this server today.
