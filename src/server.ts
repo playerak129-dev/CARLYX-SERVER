@@ -13,6 +13,7 @@ import { VirtualMasterAdapter } from "./adapters/virtual-master/adapter.js";
 import { OpenAICompatiblePlannerProvider } from "./planner/openai-compatible-provider.js";
 import { PlannerService } from "./planner/service.js";
 import { resolveApprovalExpiry } from "./security/approval-expiry.js";
+import { AgentService } from "./agents/service.js";
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? "info" },
@@ -23,6 +24,7 @@ const databaseUrl = process.env.DATABASE_URL;
 const pool = databaseUrl ? createDatabasePool(databaseUrl) : null;
 const repository = pool ? new PostgresMissionRepository(pool) : null;
 const missions = repository ? new MissionService(repository, repository) : null;
+const agents = pool ? new AgentService(pool) : null;
 const apiToken = process.env.API_TOKEN;
 const adapters = new AdapterRegistry();
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
@@ -63,12 +65,66 @@ app.addHook("preHandler", async (request, reply) => {
   else if (bucket.count >= 60) return reply.code(429).header("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000))).send({ error: "rate_limited" });
   else bucket.count += 1;
   if (rateBuckets.size > 10_000) for (const [ip, value] of rateBuckets) if (value.resetAt <= now) rateBuckets.delete(ip);
-  if (!validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
+  const pathname = request.url.split("?")[0] ?? request.url;
+  const isPairingRequest = pathname === "/v1/agents/pair";
+  const pathParts = pathname.split("/");
+  const isAgentHeartbeat = pathParts.length === 5 && pathParts[1] === "v1" && pathParts[2] === "agents" && pathParts[4] === "heartbeat";
+  if (!isPairingRequest && !isAgentHeartbeat && !validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
     return reply.code(401).send({ error: "unauthorized", message: "A valid API bearer token is required." });
   }
-  if (!missions || !repository) {
+  if (!pool || !agents) {
+    return reply.code(503).send({ error: "database_unavailable", message: "Agent persistence is not configured." });
+  }
+  if (!isPairingRequest && !isAgentHeartbeat && (!missions || !repository)) {
     return reply.code(503).send({ error: "database_unavailable", message: "Mission persistence is not configured." });
   }
+});
+
+app.post<{ Body: { deviceLabel: string } }>("/v1/agents/pairing-challenges", {
+  schema: { body: { type: "object", additionalProperties: false, required: ["deviceLabel"], properties: {
+    deviceLabel: { type: "string", minLength: 1, maxLength: 80 },
+  } } },
+}, async (request, reply) => {
+  const challenge = await agents!.createPairingChallenge(request.body.deviceLabel);
+  return reply.code(201).send({ challengeId: challenge.id, code: challenge.code, expiresAt: challenge.expiresAt });
+});
+
+app.post<{ Body: { code: string; platform: "android"; osVersion: string; agentVersion: string; metadata?: Record<string, unknown> } }>("/v1/agents/pair", {
+  schema: { body: { type: "object", additionalProperties: false, required: ["code", "platform", "osVersion", "agentVersion"], properties: {
+    code: { type: "string", minLength: 32, maxLength: 128 },
+    platform: { type: "string", const: "android" },
+    osVersion: { type: "string", minLength: 1, maxLength: 40 },
+    agentVersion: { type: "string", minLength: 1, maxLength: 40 },
+    metadata: { type: "object", maxProperties: 20 },
+  } } },
+}, async (request, reply) => {
+  const device = await agents!.pair(request.body);
+  if (!device) return reply.code(401).send({ error: "pairing_code_invalid_or_expired" });
+  return reply.code(201).send({ device });
+});
+
+app.get("/v1/agents", async () => ({ devices: await agents!.listDevices() }));
+
+app.post<{ Params: { id: string } }>("/v1/agents/:id/revoke", {
+  schema: { params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
+}, async (request, reply) => {
+  const revoked = await agents!.revoke(request.params.id);
+  return revoked ? { revoked: true } : reply.code(404).send({ error: "agent_not_found_or_already_revoked" });
+});
+
+app.post<{ Params: { id: string }; Body: { agentVersion: string } }>("/v1/agents/:id/heartbeat", {
+  schema: {
+    params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
+    body: { type: "object", additionalProperties: false, required: ["agentVersion"], properties: {
+      agentVersion: { type: "string", minLength: 1, maxLength: 40 },
+    } },
+  },
+}, async (request, reply) => {
+  const token = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : "";
+  const identity = await agents!.authenticate(token);
+  if (!identity || identity.id !== request.params.id) return reply.code(401).send({ error: "agent_unauthorized" });
+  const updated = await agents!.heartbeat(identity.id, request.body.agentVersion);
+  return updated ? { status: "online", agentId: identity.id, serverTime: new Date().toISOString() } : reply.code(401).send({ error: "agent_revoked" });
 });
 
 app.get("/v1/adapters", async () => ({

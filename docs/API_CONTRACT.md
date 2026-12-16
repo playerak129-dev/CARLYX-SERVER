@@ -42,3 +42,11 @@ Version: v1. Status: single-operator MVP.
 - No multi-user identity, per-user ownership, Android agent pairing gateway, or public client SDK yet.
 - Rate limiting is process-local.
 - The Virtual Master adapter is intentionally unavailable until an officially supported, verified control channel exists.
+## Android agent gateway (Phase 2)
+- `POST /v1/agents/pairing-challenges`: operator-only; creates a five-minute, single-use pairing code. The raw code is returned once.
+- `POST /v1/agents/pair`: exchanges the code for a device-specific bearer token. The raw token is returned once; only its SHA-256 digest is stored.
+- `GET /v1/agents`: operator-only list of device metadata; never returns credentials or token digests.
+- `POST /v1/agents/:id/revoke`: operator-only revocation; takes effect on the next agent request.
+- `POST /v1/agents/:id/heartbeat`: device-token authenticated; identity must match the URL device ID.
+- Pairing and heartbeat require database persistence. Device credentials are separate from the operator `API_TOKEN`.
+- This phase provides identity and heartbeat only. It does not expose arbitrary commands, shell access, accessibility automation, or Virtual Master control.
