@@ -7,7 +7,7 @@ import { sealAction } from "./digest.js";
 import type { CheckpointStore, ExecutionCheckpoint, MissionPlan } from "./contracts.js";
 function harness(approved: boolean, verified: boolean) {
  const records = new Map<string, ExecutionCheckpoint>();
- const checkpoints: CheckpointStore = { async save(value) { records.set(value.actionId, value); }, async get(_missionId, actionId) { return records.get(actionId) ?? null; } };
+ const checkpoints: CheckpointStore = { async save(value) { records.set(value.actionId, value); }, async get(_missionId, actionId) { return records.get(actionId) ?? null; }, async claimRunning(missionId, actionId, attempts) { const prior = records.get(actionId); if (prior && !["pending", "failed", "awaiting_approval"].includes(prior.status)) return false; records.set(actionId, { missionId, actionId, status: "running", attempts, updatedAt: new Date().toISOString() }); return true; } };
  const adapter: EnvironmentAdapter = { providerId: "test", kind: "android_device", async status() { return { availability: "ready", message: "ready", checkedAt: new Date().toISOString() }; }, async execute() { return { accepted: true, reason: "accepted" }; } };
  const registry = new AdapterRegistry(); registry.register(adapter);
  const runner = new MissionRunner(registry, checkpoints, { async consume() { return approved ? { approved: true, approvalId: "approval-1" } : { approved: false }; }, }, { async verify() { return { verified, ...(verified ? { evidence: "test evidence" } : { reason: "verification failed" }) }; } });
