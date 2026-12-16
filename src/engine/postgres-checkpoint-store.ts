@@ -13,6 +13,18 @@ export class PostgresCheckpointStore implements CheckpointStore {
         checkpoint.updatedAt, checkpoint.evidence ?? null, checkpoint.reason ?? null],
     );
   }
+  async claimRunning(missionId: string, actionId: string, attempts: number): Promise<boolean> {
+    const result = await this.pool.query(
+      `INSERT INTO mission_execution_checkpoints (mission_id, action_id, status, attempts, updated_at)
+       VALUES ($1,$2,'running',$3,NOW())
+       ON CONFLICT (mission_id, action_id) DO UPDATE SET
+         status = 'running', attempts = EXCLUDED.attempts, updated_at = NOW(), evidence = NULL, reason = NULL
+       WHERE mission_execution_checkpoints.status IN ('pending','failed','awaiting_approval')
+       RETURNING action_id`,
+      [missionId, actionId, attempts],
+    );
+    return result.rowCount === 1;
+  }
   async get(missionId: string, actionId: string): Promise<ExecutionCheckpoint | null> {
     const result = await this.pool.query(
       `SELECT mission_id, action_id, status, attempts, updated_at, evidence, reason
