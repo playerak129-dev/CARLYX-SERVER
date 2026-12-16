@@ -30,7 +30,7 @@ GitHub Actions type-checks, builds, and runs unit tests on pushes and pull reque
 - PostgreSQL pool with TLS verification, bounded pool configuration, and readiness probe.
 - PostgreSQL mission repository with transactional creation, status transitions, audit events, optimistic version checks, steps, and approval consumption.
 - Mission API protected by a bearer token.
-- Mission creation, listing, retrieval, event history, explicit approval recording, and state transition routes.
+- Mission creation, listing, retrieval, event history, explicit approval recording, and state transition routes.\n- Protected single-operator Web session with an HttpOnly, Secure, SameSite cookie and server-side access-key verification.\n- Persistent Web dashboard API backed by Neon; mission priority, deadline, and constraints stored in the existing JSONB metadata column.\n- Web dashboard loads and writes missions through authenticated same-origin endpoints; API credentials never enter browser code.
 - Constant-time bearer token comparison.\n- Per-process in-memory rate limiting for `/v1/*` (60 requests per IP per minute; not distributed).\n- Short-lived approval expiry: five-minute default, fifteen-minute maximum.
 - Persistent execution checkpoint schema and PostgreSQL checkpoint store.
 - Single-use PostgreSQL approval gate.
@@ -62,4 +62,4 @@ Never commit credentials. Configure production values through the hosting provid
 See [API contract](docs/API_CONTRACT.md), [security model](docs/SECURITY_MODEL.md), [execution engine](docs/EXECUTION_ENGINE.md), and [Virtual Master integration plan](docs/VIRTUAL_MASTER_INTEGRATION_PLAN.md).
 
 ## Explicit non-goals / current limitations
-This is not yet a fully autonomous production agent. The engine contracts and runner are implemented, but a configured production planner provider, authenticated Android companion agent, real independent action verifier, mission-level budgets, distributed rate limiting, multi-user identity/ownership, credential rotation workflow, and deployment configuration remain outstanding. The current API token model is single-operator only. Virtual Master is not executable until its control channel is verified. No Android guest is controlled by this server today.
+The Web prototype now persists mission records in the Neon development branch. The single-operator access key is a temporary prototype gate, not multi-user authentication.\n\nThis is not yet a fully autonomous production agent. The engine contracts and runner are implemented, but a configured production planner provider, authenticated Android companion agent, real independent action verifier, mission-level budgets, distributed rate limiting, multi-user identity/ownership, credential rotation workflow, and deployment configuration remain outstanding. The current API token model is single-operator only. Virtual Master is not executable until its control channel is verified. No Android guest is controlled by this server today.
