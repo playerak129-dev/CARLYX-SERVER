@@ -12,6 +12,7 @@ import { AdapterRegistry } from "./adapters/registry.js";
 import { VirtualMasterAdapter } from "./adapters/virtual-master/adapter.js";
 import { OpenAICompatiblePlannerProvider } from "./planner/openai-compatible-provider.js";
 import { PlannerService } from "./planner/service.js";
+import { resolveApprovalExpiry } from "./security/approval-expiry.js";
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? "info" },
@@ -131,11 +132,20 @@ app.post<{ Params: { id: string }; Body: { actionDigest: string; decision: "appr
   if (existing.status === "completed" || existing.status === "failed") {
     return reply.code(409).send({ error: "mission_terminal", message: "A terminal mission cannot receive new approvals." });
   }
+  let expiresAt: string;
+  try {
+    expiresAt = resolveApprovalExpiry(request.body.expiresAt);
+  } catch (error) {
+    return reply.code(400).send({
+      error: "invalid_approval_expiry",
+      message: error instanceof Error ? error.message : "Approval expiry is invalid.",
+    });
+  }
   await repository!.recordDecision({
     id: randomUUID(), missionId: request.params.id, actionDigest: request.body.actionDigest,
-    decision: request.body.decision, decidedBy: "api-token-holder", expiresAt: request.body.expiresAt,
+    decision: request.body.decision, decidedBy: "api-token-holder", expiresAt,
   });
-  return reply.code(201).send({ recorded: true, decision: request.body.decision });
+  return reply.code(201).send({ recorded: true, decision: request.body.decision, expiresAt });
 });
 
 app.get<{ Params: { id: string }; Querystring: { limit?: number } }>("/v1/missions/:id/events", {
