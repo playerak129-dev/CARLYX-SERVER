@@ -186,12 +186,22 @@ app.post<{ Body: { goal: string; deadline?: string; priority?: "Basse" | "Normal
   return reply.code(201).send({ mission });
 });
 app.get("/ui/activity", async () => {
-  const page = await repository!.list({ limit: 100 });
-  const groups = await Promise.all(page.items.map(async mission => {
-    const events = await repository!.listEvents(mission.id, 20);
-    return events.map(event => ({ ...event, missionGoal: mission.goal }));
-  }));
-  return { events: groups.flat().sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 100) };
+  const result = await pool!.query(
+    `SELECT e.id, e.mission_id, e.event_type, e.from_status, e.to_status, e.reason,
+            e.actor_type, e.actor_id, e.occurred_at, m.goal AS mission_goal
+     FROM mission_events e
+     INNER JOIN missions m ON m.id = e.mission_id
+     ORDER BY e.occurred_at DESC, e.id DESC
+     LIMIT 100`,
+  );
+  return { events: result.rows.map(row => ({
+    id: String(row.id), missionId: String(row.mission_id),
+    type: row.event_type, fromStatus: row.from_status ?? undefined,
+    toStatus: row.to_status, reason: row.reason ?? undefined,
+    actorType: row.actor_type, actorId: row.actor_id ?? undefined,
+    occurredAt: new Date(row.occurred_at as Date | string).toISOString(),
+    missionGoal: String(row.mission_goal),
+  })) };
 });
 app.get<{ Params: { id: string } }>("/ui/missions/:id/events", {
   schema: { params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
