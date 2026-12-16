@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { readFile } from "node:fs/promises";
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import Fastify from "fastify";
 import { createDatabasePool } from "./db/pool.js";
@@ -36,6 +36,38 @@ const planner = plannerBaseUrl && plannerApiKey && plannerModel
   ? new PlannerService(new OpenAICompatiblePlannerProvider({ baseUrl: plannerBaseUrl, apiKey: plannerApiKey, model: plannerModel }))
   : null;
 adapters.register(new VirtualMasterAdapter());
+
+const prototypeAccessKey = process.env.PROTOTYPE_ACCESS_KEY;
+const uiSessionSeconds = 8 * 60 * 60;
+const uiLoginBuckets = new Map<string, { count: number; resetAt: number }>();
+function constantTimeStringEqual(left: string | undefined, right: string | undefined): boolean {
+  if (!left || !right) return false;
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+function uiSignature(expiresAt: string): string {
+  return createHmac("sha256", prototypeAccessKey ?? "disabled").update(`carlyx-ui:${expiresAt}`).digest("hex");
+}
+function hasUiSession(request: { headers: { cookie?: string } }): boolean {
+  if (!prototypeAccessKey) return false;
+  const cookie = request.headers.cookie?.split(";").map(part => part.trim()).find(part => part.startsWith("carlyx_session="));
+  if (!cookie) return false;
+  const value = cookie.slice("carlyx_session=".length);
+  const separator = value.indexOf(".");
+  if (separator < 1) return false;
+  const expiresAt = value.slice(0, separator);
+  const signature = value.slice(separator + 1);
+  const expiry = Number(expiresAt);
+  if (!Number.isSafeInteger(expiry) || expiry <= Math.floor(Date.now() / 1000) || expiry > Math.floor(Date.now() / 1000) + uiSessionSeconds + 60) return false;
+  return constantTimeStringEqual(signature, uiSignature(expiresAt));
+}
+function sameOrigin(request: { headers: { origin?: string; host?: string } }): boolean {
+  const origin = request.headers.origin;
+  if (!origin) return true;
+  return origin === `https://${request.headers.host ?? ""}`;
+}
+
 function validBearer(value: string | undefined): boolean {
   if (!apiToken || !value) return false;
   const expected = Buffer.from(apiToken);
@@ -79,6 +111,88 @@ app.addHook("preHandler", async (request, reply) => {
   if (!isPairingRequest && !isAgentHeartbeat && (!missions || !repository)) {
     return reply.code(503).send({ error: "database_unavailable", message: "Mission persistence is not configured." });
   }
+});
+
+
+app.get("/ui/session", async request => ({ authenticated: hasUiSession(request) }));
+app.post<{ Body: { accessKey: string } }>("/ui/session", {
+  schema: { body: { type: "object", additionalProperties: false, required: ["accessKey"], properties: {
+    accessKey: { type: "string", minLength: 24, maxLength: 256 },
+  } } },
+}, async (request, reply) => {
+  if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_rejected" });
+  const now = Date.now();
+  const bucket = uiLoginBuckets.get(request.ip);
+  if (!bucket || bucket.resetAt <= now) uiLoginBuckets.set(request.ip, { count: 1, resetAt: now + 15 * 60_000 });
+  else if (bucket.count >= 10) return reply.code(429).header("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000))).send({ error: "login_rate_limited" });
+  else bucket.count += 1;
+  if (!prototypeAccessKey) return reply.code(503).send({ error: "prototype_access_not_configured" });
+  if (!constantTimeStringEqual(request.body.accessKey, prototypeAccessKey)) {
+    return reply.code(401).send({ error: "invalid_access_key" });
+  }
+  const expiresAt = String(Math.floor(Date.now() / 1000) + uiSessionSeconds);
+  const value = `${expiresAt}.${uiSignature(expiresAt)}`;
+  reply.header("Set-Cookie", `carlyx_session=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${uiSessionSeconds}`);
+  return { authenticated: true, expiresAt: new Date(Number(expiresAt) * 1000).toISOString() };
+});
+app.delete("/ui/session", async (request, reply) => {
+  if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_rejected" });
+  if (!hasUiSession(request)) return reply.code(401).send({ error: "ui_session_required" });
+  reply.header("Set-Cookie", "carlyx_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0");
+  return { authenticated: false };
+});
+app.get("/ui/system", async () => ({
+  database: "connected",
+  plannerConfigured: Boolean(planner),
+  adapters: await Promise.all(adapters.list().map(async adapter => ({
+    providerId: adapter.providerId, kind: adapter.kind, status: await adapter.status(),
+  }))),
+}));
+app.get<{ Querystring: { limit?: number } }>("/ui/missions", {
+  schema: { querystring: { type: "object", additionalProperties: false, properties: {
+    limit: { type: "integer", minimum: 1, maximum: 100 },
+  } } },
+}, async request => repository!.list({ limit: request.query.limit ?? 100 }));
+app.post<{ Body: { goal: string; deadline?: string; priority?: "Basse" | "Normale" | "Haute" | "Critique"; constraints?: string } }>("/ui/missions", {
+  schema: { body: { type: "object", additionalProperties: false, required: ["goal"], properties: {
+    goal: { type: "string", minLength: 3, maxLength: 10000 },
+    deadline: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+    priority: { type: "string", enum: ["Basse", "Normale", "Haute", "Critique"] },
+    constraints: { type: "string", maxLength: 3000 },
+  } } },
+}, async (request, reply) => {
+  const metadata = {
+    deadline: request.body.deadline ?? null,
+    priority: request.body.priority ?? "Normale",
+    constraints: request.body.constraints?.trim() ?? "",
+  };
+  const mission = await missions!.create(request.body.goal, metadata);
+  return reply.code(201).send({ mission });
+});
+app.get("/ui/activity", async () => {
+  const page = await repository!.list({ limit: 100 });
+  const groups = await Promise.all(page.items.map(async mission => {
+    const events = await repository!.listEvents(mission.id, 20);
+    return events.map(event => ({ ...event, missionGoal: mission.goal }));
+  }));
+  return { events: groups.flat().sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 100) };
+});
+app.get<{ Params: { id: string } }>("/ui/missions/:id/events", {
+  schema: { params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
+}, async (request, reply) => {
+  const mission = await repository!.findById(request.params.id);
+  if (!mission) return reply.code(404).send({ error: "not_found" });
+  return { events: await repository!.listEvents(request.params.id, 100) };
+});
+app.post<{ Body: { goal: string; context?: Record<string, unknown> } }>("/ui/planner/draft", {
+  schema: { body: { type: "object", additionalProperties: false, required: ["goal"], properties: {
+    goal: { type: "string", minLength: 3, maxLength: 10000 },
+    context: { type: "object", maxProperties: 30 },
+  } } },
+}, async (request, reply) => {
+  if (!planner) return reply.code(503).send({ error: "planner_not_configured", message: "A model provider must be configured before AI planning is available." });
+  const result = await planner.createDraft({ goal: request.body.goal, context: request.body.context });
+  return { ...result, executionStarted: false };
 });
 
 app.post<{ Body: { deviceLabel: string } }>("/v1/agents/pairing-challenges", {
