@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
     private EditText codeInput;
     private TextView statusView;
     private String deviceId;
+    private volatile String serverBaseUrl;
     private Runnable heartbeatLoop;
 
     @Override
@@ -44,6 +45,7 @@ public final class MainActivity extends Activity {
         buildInterface();
         android.content.SharedPreferences prefs = getSharedPreferences("agent_settings", MODE_PRIVATE);
         serverInput.setText(prefs.getString("server_url", "https://carlyx-core.onrender.com"));
+        serverBaseUrl = serverInput.getText().toString();
         deviceId = prefs.getString("device_id", null);
         updateStatus("Agent prêt. Aucun appareil appairé.");
         try {
@@ -94,14 +96,15 @@ public final class MainActivity extends Activity {
         Button pairButton = new Button(this);
         pairButton.setText("APPAIRER CET APPAREIL");
         root.addView(pairButton, matchWrap());
-        pairButton.setOnClickListener(view -> pairButton.setEnabled(false));
         pairButton.setOnClickListener(view -> {
             pairButton.setEnabled(false);
+            String enteredServer = serverInput.getText().toString();
+            String enteredCode = codeInput.getText().toString().trim();
             executor.execute(() -> {
                 try {
-                    String base = normalizedBaseUrl(serverInput.getText().toString());
+                    String base = normalizedBaseUrl(enteredServer);
                     JSONObject body = new JSONObject();
-                    body.put("code", codeInput.getText().toString().trim());
+                    body.put("code", enteredCode);
                     body.put("platform", "android");
                     body.put("osVersion", Build.VERSION.RELEASE);
                     body.put("agentVersion", AGENT_VERSION);
@@ -116,6 +119,7 @@ public final class MainActivity extends Activity {
                     String token = device.getString("deviceToken");
                     tokenStore.save(token);
                     deviceId = newId;
+                    serverBaseUrl = base;
                     getSharedPreferences("agent_settings", MODE_PRIVATE).edit()
                             .putString("server_url", base)
                             .putString("device_id", newId)
@@ -206,7 +210,7 @@ public final class MainActivity extends Activity {
         try {
             String token = tokenStore.read();
             if (token == null || deviceId == null) return;
-            String base = normalizedBaseUrl(serverInput.getText().toString());
+            String base = normalizedBaseUrl(serverBaseUrl);
             JSONObject body = new JSONObject();
             body.put("agentVersion", AGENT_VERSION);
             JSONObject response = postJson(base + "/v1/agents/" + deviceId + "/heartbeat", body, token);
