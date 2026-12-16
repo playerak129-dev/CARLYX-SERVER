@@ -1,0 +1,49 @@
+# Phase 2 — Android Agent Gateway
+
+Status: implementation in progress. This document defines the security boundary before device execution is enabled.
+
+## Scope
+
+Phase 2 establishes authenticated device identity and a narrow control-plane protocol. It does not yet execute arbitrary Android actions or control Virtual Master.
+
+## Pairing lifecycle
+
+1. The single operator creates a short-lived pairing challenge through the authenticated server API.
+2. The server returns a high-entropy one-time code. The database stores only its SHA-256 digest, expiry, requested device label, and consumed timestamp.
+3. The Android agent submits the code and device metadata over HTTPS.
+4. The server atomically consumes the challenge and issues a random device bearer token. Only its SHA-256 digest is persisted; the raw token is returned once.
+5. The operator can revoke a device. Revocation is checked on every authenticated agent request.
+
+Pairing challenges expire after five minutes and are single-use. Device tokens are random, revocable, and never logged or returned by list endpoints.
+
+## Agent protocol
+
+- `POST /v1/agents/pair`: exchange one-time code for device credentials.
+- `POST /v1/agents/:id/heartbeat`: update last-seen time and agent version.
+- `GET /v1/agents/:id/commands/next`: long-poll-free bounded command retrieval; no command is returned unless assigned to that device.
+- `POST /v1/agents/:id/commands/:commandId/result`: submit a bounded result for an assigned command.
+- Operator endpoints create pairing challenges, list devices, revoke devices, and enqueue typed commands.
+
+All agent endpoints use a device-specific bearer token, separate from the operator API token. The server stores only token digests and rejects revoked devices.
+
+## Security invariants
+
+- HTTPS is required in production.
+- Pairing codes are one-time, short-lived, and stored as digests.
+- Device credentials are independently revocable.
+- Agent identity is derived from the validated credential, never from request-body claims.
+- Device metadata and command payloads are untrusted input and strictly schema-validated.
+- No arbitrary shell, script, accessibility, input injection, or Virtual Master control is exposed in this phase.
+- Command types are allowlisted and execution remains disabled until Phase 3 defines policy and verification.
+- Operator-only endpoints remain protected by the existing API token.
+- The production Neon branch is not used for migrations or tests; development branch only.
+
+## Exit criteria
+
+- Pairing challenge is single-use and expires.
+- Raw device token is returned once; database contains only its digest.
+- Heartbeat rejects invalid and revoked credentials.
+- Device listing never reveals token digests or secrets.
+- Revocation takes effect on the next request.
+- CI covers validation, expiry, replay, and credential hashing.
+- Development database migration is applied and verified.
