@@ -38,7 +38,12 @@ export class MissionRunner {
         approvalId = approval.approvalId;
       }
       const attempts = (prior?.attempts ?? 0) + 1;
-      await this.save(plan.missionId, action.id, "running", attempts);
+      const claimed = await this.checkpoints.claimRunning(plan.missionId, action.id, attempts);
+      if (!claimed) {
+        const reason = "Another runner already owns this action checkpoint; duplicate execution prevented.";
+        result.blocked.push({ actionId: action.id, reason });
+        continue;
+      }
       try {
         const approvedAction: ApprovedAction = { actionId: action.id, missionId: plan.missionId, ...(approvalId ? { approvalId } : {}), actionDigest: action.digest, command: action.command, parameters: action.parameters, idempotencyKey: action.idempotencyKey };
         const execution = await adapter.execute(approvedAction);
