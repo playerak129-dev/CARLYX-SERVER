@@ -16,15 +16,15 @@ Phase 2 establishes authenticated device identity and a narrow control-plane pro
 
 Pairing challenges expire after five minutes and are single-use. Device tokens are random, revocable, and never logged or returned by list endpoints.
 
-## Agent protocol
+## Agent protocol implemented in Phase 2
 
 - `POST /v1/agents/pair`: exchange one-time code for device credentials.
-- `POST /v1/agents/:id/heartbeat`: update last-seen time and agent version.
-- `GET /v1/agents/:id/commands/next`: long-poll-free bounded command retrieval; no command is returned unless assigned to that device.
-- `POST /v1/agents/:id/commands/:commandId/result`: submit a bounded result for an assigned command.
-- Operator endpoints create pairing challenges, list devices, revoke devices, and enqueue typed commands.
+- `POST /v1/agents/:id/heartbeat`: update last-seen time and agent version using the device-specific bearer token.
+- `POST /v1/agents/pairing-challenges`: operator-only challenge creation.
+- `GET /v1/agents`: operator-only device inventory without secrets.
+- `POST /v1/agents/:id/revoke`: operator-only device revocation.
 
-All agent endpoints use a device-specific bearer token, separate from the operator API token. The server stores only token digests and rejects revoked devices.
+All agent endpoints use a device-specific bearer token, separate from the operator API token. The server stores only token digests and rejects revoked devices. Command polling, command results, and execution are deliberately deferred to Phase 3 so no unverified action can be dispatched by the initial companion.
 
 ## Security invariants
 
@@ -34,7 +34,7 @@ All agent endpoints use a device-specific bearer token, separate from the operat
 - Agent identity is derived from the validated credential, never from request-body claims.
 - Device metadata and command payloads are untrusted input and strictly schema-validated.
 - No arbitrary shell, script, accessibility, input injection, or Virtual Master control is exposed in this phase.
-- Command types are allowlisted and execution remains disabled until Phase 3 defines policy and verification.
+- No command dispatch endpoint exists in this phase; command types and execution remain disabled until Phase 3 defines policy and verification.
 - Operator-only endpoints remain protected by the existing API token.
 - The production Neon branch is not used for migrations or tests; development branch only.
 
@@ -45,5 +45,5 @@ All agent endpoints use a device-specific bearer token, separate from the operat
 - Heartbeat rejects invalid and revoked credentials.
 - Device listing never reveals token digests or secrets.
 - Revocation takes effect on the next request.
-- CI covers validation, expiry, replay, and credential hashing.
+- CI covers validation, expiry, replay, credential hashing, server type-check/tests, and Android APK compilation.
 - Development database migration is applied and verified.
