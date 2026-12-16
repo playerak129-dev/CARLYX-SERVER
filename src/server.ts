@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { readFile } from "node:fs/promises";
 import { timingSafeEqual } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import Fastify from "fastify";
@@ -51,10 +52,10 @@ app.get("/health/ready", async (_request, reply) => {
   const ready = await checkDatabase(pool);
   return reply.code(ready ? 200 : 503).send({ status: ready ? "ready" : "not_ready", database: ready ? "connected" : "unavailable" });
 });
-app.get("/", async () => ({
-  name: "CARLYX CORE", description: "Central mission orchestration server",
-  status: "running", health: "/health", readiness: "/health/ready",
-}));
+app.get("/", async (_request, reply) => {
+  const page = await readFile(new URL("../web/index.html", import.meta.url));
+  return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(page);
+});
 
 app.addHook("preHandler", async (request, reply) => {
   if (!request.url.startsWith("/v1/")) return;
