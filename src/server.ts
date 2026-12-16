@@ -65,10 +65,16 @@ app.addHook("preHandler", async (request, reply) => {
   else if (bucket.count >= 60) return reply.code(429).header("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000))).send({ error: "rate_limited" });
   else bucket.count += 1;
   if (rateBuckets.size > 10_000) for (const [ip, value] of rateBuckets) if (value.resetAt <= now) rateBuckets.delete(ip);
-  if (!validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
+  const pathname = request.url.split("?")[0] ?? request.url;
+  const isPairingRequest = pathname === "/v1/agents/pair";
+  const isAgentHeartbeat = /^\\/v1\\/agents\\/[0-9a-f-]{36}\\/heartbeat$/.test(pathname);
+  if (!isPairingRequest && !isAgentHeartbeat && !validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
     return reply.code(401).send({ error: "unauthorized", message: "A valid API bearer token is required." });
   }
-  if (!missions || !repository) {
+  if (!pool || !agents) {
+    return reply.code(503).send({ error: "database_unavailable", message: "Agent persistence is not configured." });
+  }
+  if (!isPairingRequest && !isAgentHeartbeat && (!missions || !repository)) {
     return reply.code(503).send({ error: "database_unavailable", message: "Mission persistence is not configured." });
   }
 });
