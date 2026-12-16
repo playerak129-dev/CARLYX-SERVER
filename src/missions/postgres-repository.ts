@@ -5,7 +5,7 @@ import type { Mission, MissionEvent, MissionStatus, MissionStep } from "./types.
 type MissionRow = {
   id: string; goal: string; status: MissionStatus; approval_required: boolean;
   approval_granted_at: Date | string | null; created_at: Date | string;
-  updated_at: Date | string; version: number;
+  updated_at: Date | string; version: number; metadata?: Record<string, unknown>;
 };
 type StepRow = { id: string; title: string; status: MissionStep["status"]; attempts: number };
 
@@ -15,6 +15,7 @@ function mapMission(row: MissionRow, steps: MissionStep[] = []): Mission {
     id: row.id, goal: row.goal, status: row.status, approvalRequired: row.approval_required,
     approvalGranted: row.approval_granted_at !== null, steps,
     createdAt: iso(row.created_at), updatedAt: iso(row.updated_at), version: row.version,
+    metadata: row.metadata ?? {},
   };
 }
 function mapStep(row: StepRow): MissionStep {
@@ -64,10 +65,10 @@ export class PostgresMissionRepository implements MissionRepository, ApprovalRep
     try {
       await client.query("BEGIN");
       const inserted = await client.query<MissionRow>(
-        `INSERT INTO missions (id, goal, approval_required, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$4)
-         RETURNING id, goal, status, approval_required, approval_granted_at, created_at, updated_at, version`,
-        [input.id, input.goal, input.approvalRequired, input.createdAt],
+        `INSERT INTO missions (id, goal, approval_required, metadata, created_at, updated_at)
+         VALUES ($1,$2,$3,$4::jsonb,$5,$5)
+         RETURNING id, goal, status, approval_required, approval_granted_at, metadata, created_at, updated_at, version`,
+        [input.id, input.goal, input.approvalRequired, JSON.stringify(input.metadata ?? {}), input.createdAt],
       );
       await insertEvent(client, input.event);
       await client.query("COMMIT");
@@ -80,7 +81,7 @@ export class PostgresMissionRepository implements MissionRepository, ApprovalRep
 
   async findById(id: string): Promise<Mission | null> {
     const result = await this.pool.query<MissionRow>(
-      "SELECT id, goal, status, approval_required, approval_granted_at, created_at, updated_at, version FROM missions WHERE id = $1", [id],
+      "SELECT id, goal, status, approval_required, approval_granted_at, metadata, created_at, updated_at, version FROM missions WHERE id = $1", [id],
     );
     const row = result.rows[0];
     return row ? mapMission(row, await loadSteps(this.pool, id)) : null;
@@ -98,7 +99,7 @@ export class PostgresMissionRepository implements MissionRepository, ApprovalRep
     }
     values.push(limit + 1);
     const result = await this.pool.query<MissionRow>(
-      `SELECT id, goal, status, approval_required, approval_granted_at, created_at, updated_at, version
+      `SELECT id, goal, status, approval_required, approval_granted_at, metadata, created_at, updated_at, version
        FROM missions ${clauses.length ? "WHERE " + clauses.join(" AND ") : ""}
        ORDER BY created_at DESC, id DESC LIMIT $${values.length}`, values,
     );
@@ -133,7 +134,7 @@ export class PostgresMissionRepository implements MissionRepository, ApprovalRep
       const updated = await client.query<MissionRow>(
         `UPDATE missions SET status = $1, updated_at = NOW(), version = version + 1
          WHERE id = $2 AND version = $3 AND status = $4
-         RETURNING id, goal, status, approval_required, approval_granted_at, created_at, updated_at, version`,
+         RETURNING id, goal, status, approval_required, approval_granted_at, metadata, created_at, updated_at, version`,
         [input.toStatus, input.missionId, input.expectedVersion, input.fromStatus],
       );
       if (updated.rowCount !== 1) throw new Error("Mission changed concurrently; reload before retrying.");
