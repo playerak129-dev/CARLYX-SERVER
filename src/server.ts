@@ -65,7 +65,7 @@ function hasUiSession(request: { headers: { cookie?: string } }): boolean {
 function sameOrigin(request: { headers: { origin?: string; host?: string } }): boolean {
   const origin = request.headers.origin;
   if (!origin) return true;
-  return origin === `https://${request.headers.host ?? ""}`;
+  const host = request.headers.host ?? "";\n  return origin === `https://${host}` || (process.env.NODE_ENV !== "production" && origin === `http://${host}`);
 }
 
 function validBearer(value: string | undefined): boolean {
@@ -132,13 +132,13 @@ app.post<{ Body: { accessKey: string } }>("/ui/session", {
   }
   const expiresAt = String(Math.floor(Date.now() / 1000) + uiSessionSeconds);
   const value = `${expiresAt}.${uiSignature(expiresAt)}`;
-  reply.header("Set-Cookie", `carlyx_session=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${uiSessionSeconds}`);
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";\n  reply.header("Set-Cookie", `carlyx_session=${value}; Path=/; HttpOnly${secure}; SameSite=Strict; Max-Age=${uiSessionSeconds}`);
   return { authenticated: true, expiresAt: new Date(Number(expiresAt) * 1000).toISOString() };
 });
 app.delete("/ui/session", async (request, reply) => {
   if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_rejected" });
   if (!hasUiSession(request)) return reply.code(401).send({ error: "ui_session_required" });
-  reply.header("Set-Cookie", "carlyx_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0");
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";\n  reply.header("Set-Cookie", `carlyx_session=; Path=/; HttpOnly${secure}; SameSite=Strict; Max-Age=0`);
   return { authenticated: false };
 });
 app.get("/ui/system", async () => ({
