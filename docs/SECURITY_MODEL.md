@@ -1,44 +1,39 @@
-# CARLYX CORE — Security Model (MVP)
+# CARLYX CORE — Security Model
 
 ## Trust boundaries
 - User goals, imported files, web pages, app content, and model outputs are untrusted input.
-- The model may propose a plan or action; it cannot grant itself permissions.
-- The API and policy layer are the only authorities allowed to change mission state.
-- Android agents are treated as remote, potentially stale clients.
+- The planner may propose a draft; it cannot grant permissions or execute actions.
+- Server-side API authentication, deterministic policy, approvals, and adapter checks control execution.
+- Android agents are untrusted remote clients and must receive scoped, revocable credentials.
 
-## Approval binding
-An approval must refer to a digest of the exact action payload and its relevant target.
-A changed target, payload, account, amount, recipient, or publication setting requires a
-new approval. Approval records must expire and be single-use where practical.
+## Implemented controls
+- A shared bearer token protects every `/v1/*` route. This is a single-operator MVP, not multi-user identity or per-user ownership.
+- Bearer comparison uses constant-time comparison after checking equal byte lengths.
+- Request bodies are bounded; route schemas reject unexpected fields and constrain payload sizes.
+- A process-local limit of 60 requests per IP per minute applies to `/v1/*`. It is not shared across instances and is not a substitute for edge-level or distributed rate limiting.
+- Approval expiry defaults to five minutes and cannot exceed fifteen minutes. The database now rejects approvals without an expiry; legacy non-expiring approvals are invalidated by migration 003.
+- Approval consumption is single-use and tied to the exact action digest.
+- Mission transitions use optimistic version checks and write audit events in the same database transaction.
+- The planner endpoint only returns a draft and explicitly reports `executionStarted: false`.
+- Virtual Master execution remains fail-closed.
+
+## Required before production autonomy
+- Per-user/device identity, ownership checks, short-lived agent credentials, secure pairing, revocation, and scoped capabilities.
+- Distributed rate limiting, request idempotency, and abuse controls.
+- Durable execution leases, recovery/reconciliation for uncertain side effects, and mission-level budgets.
+- Append-only audit protections, retention policy, alerting, and operational kill switch.
+- Independent verification for every enabled side effect.
+- A documented and permitted Virtual Master control channel, or a supported alternative execution target.
 
 ## Protected operations
-Require explicit user approval before sending third-party messages, publishing or deleting
-content, purchases or transfers, credential/security changes, installing software or granting
-powerful Android permissions, and disclosing private data outside the trusted environment.
+Explicit approval is required before third-party messages, publication or deletion, purchases or transfers, credential/security changes, powerful Android permissions, and disclosure of private data outside the trusted environment.
 
-## Execution controls
-- Enforce allowlists and deny-by-default tool permissions on the server.
-- Use idempotency keys for every external side effect.
-- Apply per-mission time, retry, and spending limits.
-- Record append-only audit events for state transitions and approvals.
-- Verify outcomes using independent evidence; a model assertion is not proof.
-- Provide a server-side kill switch and revocation of agent credentials.
-- Never expose database credentials or model API keys to the Android guest.
+## Secret handling
+Never commit database credentials, API tokens, or model keys. Configure them in the hosting provider's secret manager. Never expose server-side secrets to an Android guest or planner output.
 
-## Android agent
-The future Android agent should use short-lived, revocable credentials and an outbound
-authenticated connection. Accessibility permission is highly privileged and must be
-explained before enablement. Do not assume undocumented Virtual Master APIs.
-
-## Database
-- Use pooled connections for application traffic and direct connections for migrations.
+## Database rules
 - Parameterize every query.
-- Use transactions for state changes plus audit-event insertion.
-- Use optimistic concurrency through the mission version field.
-- Keep secrets out of Git and restrict database roles to minimum privileges.
-- Define an explicit audit retention policy.
-
-## Current implementation boundary
-This document is a policy specification, not proof that enforcement is implemented.
-The repository does not yet include authentication, a database connection, HTTP mission
-routes, or an Android agent gateway.
+- Use transactions for mission state changes and corresponding audit events.
+- Use optimistic concurrency through the mission version.
+- Use a least-privilege database role and keep production data isolated from development.
+- Migrations must be reviewed and applied to the development branch before production.
