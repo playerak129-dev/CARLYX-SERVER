@@ -67,7 +67,8 @@ app.addHook("preHandler", async (request, reply) => {
   if (rateBuckets.size > 10_000) for (const [ip, value] of rateBuckets) if (value.resetAt <= now) rateBuckets.delete(ip);
   const pathname = request.url.split("?")[0] ?? request.url;
   const isPairingRequest = pathname === "/v1/agents/pair";
-  const isAgentHeartbeat = /^\\/v1\\/agents\\/[0-9a-f-]{36}\\/heartbeat$/.test(pathname);
+  const pathParts = pathname.split("/");
+  const isAgentHeartbeat = pathParts.length === 5 && pathParts[1] === "v1" && pathParts[2] === "agents" && pathParts[4] === "heartbeat";
   if (!isPairingRequest && !isAgentHeartbeat && !validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
     return reply.code(401).send({ error: "unauthorized", message: "A valid API bearer token is required." });
   }
