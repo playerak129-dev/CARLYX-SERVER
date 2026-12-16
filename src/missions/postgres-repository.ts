@@ -122,7 +122,7 @@ export class PostgresMissionRepository implements MissionRepository, ApprovalRep
            WHERE id = (
              SELECT id FROM mission_approvals
              WHERE mission_id = $1 AND action_digest = $2 AND decision = 'approved'
-               AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())
+               AND consumed_at IS NULL AND expires_at > NOW()
              ORDER BY decided_at DESC LIMIT 1 FOR UPDATE
            ) RETURNING id`,
           [input.missionId, input.approvalActionDigest],
@@ -181,11 +181,11 @@ export class PostgresMissionRepository implements MissionRepository, ApprovalRep
     return result.rows.map(mapEvent);
   }
 
-  async recordDecision(input: { id: string; missionId: string; actionDigest: string; decision: "approved" | "rejected"; decidedBy: string; expiresAt?: string }): Promise<void> {
+  async recordDecision(input: { id: string; missionId: string; actionDigest: string; decision: "approved" | "rejected"; decidedBy: string; expiresAt: string }): Promise<void> {
     await this.pool.query(
       `INSERT INTO mission_approvals (id, mission_id, action_digest, decision, decided_by, expires_at)
        VALUES ($1,$2,$3,$4,$5,$6)`,
-      [input.id, input.missionId, input.actionDigest, input.decision, input.decidedBy, input.expiresAt ?? null],
+      [input.id, input.missionId, input.actionDigest, input.decision, input.decidedBy, input.expiresAt],
     );
   }
 
@@ -193,7 +193,7 @@ export class PostgresMissionRepository implements MissionRepository, ApprovalRep
     const result = await this.pool.query(
       `SELECT 1 FROM mission_approvals
        WHERE mission_id = $1 AND action_digest = $2 AND decision = 'approved'
-         AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at > $3)
+         AND consumed_at IS NULL AND expires_at > $3
        LIMIT 1`,
       [input.missionId, input.actionDigest, input.now],
     );
