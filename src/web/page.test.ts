@@ -33,3 +33,12 @@ test("CARLYX renders mission content through HTML escaping", async () => {
   assert.match(script, /escapeHTML\(meta\.priority/);
   assert.match(script, /escapeHTML\(event\.missionGoal/);
 });
+
+
+test("CARLYX keeps local drafts visible alongside server missions", async () => {
+  const script = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
+  assert.match(script, /readLocalDrafts\(\)\.map\(draft=>\(\{\.\.\.draft,localOnly:true\}\)\)/);
+  assert.match(script, /state\.missions=\[\.\.\.localDrafts\.filter\(d=>!serverIds\.has\(d\.id\)\),\.\.\.serverMissions\]/);
+  assert.match(script, /state\.missions\.filter\(m=>m\.localOnly\)/);
+  assert.match(script, /m\.localOnly\?"Brouillon local"/);
+});
