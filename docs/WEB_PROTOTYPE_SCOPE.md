@@ -4,7 +4,8 @@
 - Responsive Web workspace with desktop sidebar and mobile navigation.
 - Overview dashboard with persistent mission counters and recent mission list.
 - Mission composer with objective, optional deadline, priority, and constraints.
-- Server-backed mission list, search, status filters, and activity history.
+- Server-backed mission list, search, status filters, and activity history when Neon is configured.
+- Browser-local draft fallback when Neon is unavailable; local drafts remain visible if Neon is configured later, but are not automatically migrated.
 - Mission metadata stored in the existing Neon `missions.metadata` JSONB column.
 - Temporary single-operator access gate with constant-time key comparison, login rate limiting, and an eight-hour signed HttpOnly cookie.
 - Same-origin protection on dashboard mutations; browser code never receives API or database credentials.
@@ -17,7 +18,8 @@
 - Creating a mission persists a record and audit event; it does not execute external tasks, control Android, or operate Virtual Master.
 - Signup, multi-user login, logout/account management, ownership isolation, and session revocation remain deferred until the end of the prototype sequence. The temporary operator key is a staging gate, not a substitute for production authentication.
 - External provider credentials remain server-side only.
-- The service uses the Neon development branch and restricted `carlyx_app_dev` role. Production Neon is not modified.
+- The service is designed for the Neon development branch and restricted `carlyx_app_dev` role. Production Neon is not modified.
+- Until `DATABASE_URL` is manually configured in Render, mission drafts are stored only in the current browser's local storage. No server persistence is active.
 
 ## Deployment prerequisite
 Add the pooled `DATABASE_URL` for the `carlyx_app_dev` role on the `dev-carlyx-server` branch to the isolated Render service. The credential must be entered manually in Render's secret environment settings. After deployment, verify `/health/ready` returns HTTP 200 and test mission creation/listing in the browser.
