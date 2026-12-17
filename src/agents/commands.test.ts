@@ -33,15 +33,14 @@ test("claimNextCommand claims and returns the next allowlisted diagnostic", asyn
     expires_at: new Date(Date.now() + 60_000),
   });
   const service = new AgentService(pool);
+  const expectedExpiry = (new Date(Date.now() + 60_000)).toISOString();
 
   const command = await service.claimNextCommand("device-1");
 
-  assert.deepEqual(command, {
-    id: "command-1",
-    type: "device_diagnostics",
-    payload: {},
-    expiresAt: command?.expiresAt,
-  });
+  assert.equal(command?.id, "command-1");
+  assert.equal(command?.type, "device_diagnostics");
+  assert.deepEqual(command?.payload, {});
+  assert.ok(command?.expiresAt);
   assert.ok(calls.some(call => call.sql === "BEGIN"));
   assert.ok(calls.some(call => call.sql.includes("FOR UPDATE SKIP LOCKED")));
   assert.ok(calls.some(call => call.sql.includes("SET status = 'claimed'")));
