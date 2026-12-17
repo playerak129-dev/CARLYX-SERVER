@@ -164,7 +164,7 @@ public final class MainActivity extends Activity {
         root.addView(statusView, matchWrap());
 
         TextView note = new TextView(this);
-        note.setText("L'agent envoie uniquement des signaux de présence. Il n'exécute pas de commandes et ne contrôle pas Virtual Master. Gardez l'application ouverte pour maintenir le heartbeat.");
+        note.setText("L'agent traite uniquement les diagnostics en lecture seule reçus du serveur. Il ne contrôle pas les autres applications ni Virtual Master. Gardez l'application ouverte pour maintenir la connexion et recevoir les commandes.");
         note.setTextColor(0xFFB8C7D1);
         note.setPadding(0, dp(12), 0, dp(12));
         root.addView(note, matchWrap());
