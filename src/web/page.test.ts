@@ -59,3 +59,15 @@ test("CARLYX offers a portable JSON export for browser-local drafts", async () =
   assert.match(script, /carlyx-brouillons-locaux\.json/);
   assert.match(script, /addEventListener\("click",exportLocalDrafts\)/);
 });
+
+
+test("CARLYX validates and restores portable local draft backups", async () => {
+  const html = await readFile(join(process.cwd(), "web", "index.html"), "utf8");
+  const script = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
+  assert.match(html, /id="import-drafts"/);
+  assert.match(html, /id="draft-import-file"/);
+  assert.match(script, /async function importLocalDrafts\(file\)/);
+  assert.match(script, /file\.size>2\*1024\*1024/);
+  assert.match(script, /payload\?\.format!=="carlyx-local-drafts"/);
+  assert.match(script, /localStorage\.setItem\(LOCAL_DRAFTS_KEY/);
+});
