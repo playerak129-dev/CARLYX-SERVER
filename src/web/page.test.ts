@@ -42,3 +42,10 @@ test("CARLYX keeps local drafts visible alongside server missions", async () => 
   assert.match(script, /state\.missions\.filter\(m=>m\.localOnly\)/);
   assert.match(script, /m\.localOnly\?"Brouillon local"/);
 });
+
+
+test("CARLYX UI mutations reject requests without an Origin header", async () => {
+  const server = await readFile(join(process.cwd(), "src", "server.ts"), "utf8");
+  assert.match(server, /if \(!origin\) return request\.method === "GET" \|\| request\.method === "HEAD";/);
+  assert.match(server, /uiLoginBuckets\.size > 10_000/);
+});
