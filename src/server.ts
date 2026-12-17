@@ -225,12 +225,22 @@ app.get<{ Params: { id: string } }>("/ui/missions/:id/events", {
 app.post<{ Body: { goal: string; context?: Record<string, unknown> } }>("/ui/planner/draft", {
   schema: { body: { type: "object", additionalProperties: false, required: ["goal"], properties: {
     goal: { type: "string", minLength: 3, maxLength: 10000 },
-    context: { type: "object", maxProperties: 30 },
+    context: { type: "object", additionalProperties: false, maxProperties: 4, properties: {
+      deadline: { type: ["string", "null"], maxLength: 10 },
+      priority: { type: "string", enum: ["Basse", "Normale", "Haute", "Critique"] },
+      constraints: { type: "string", maxLength: 3000 },
+      clarificationAnswers: { type: "object", maxProperties: 4, additionalProperties: { type: "string", maxLength: 1000 } },
+    } },
   } } },
 }, async (request, reply) => {
   if (!planner) return reply.code(503).send({ error: "planner_not_configured", message: "A model provider must be configured before AI planning is available." });
-  const result = await planner.createDraft({ goal: request.body.goal, context: request.body.context });
-  return { ...result, executionStarted: false };
+  try {
+    const result = await planner.createDraft({ goal: request.body.goal, context: request.body.context });
+    return { ...result, executionStarted: false };
+  } catch (error) {
+    request.log.error({ err: error }, "UI planner draft failed");
+    return reply.code(502).send({ error: "planner_provider_failed", message: "La planification a échoué. Aucune action externe n'a été exécutée." });
+  }
 });
 
 app.post<{ Body: { deviceLabel: string } }>("/v1/agents/pairing-challenges", {
