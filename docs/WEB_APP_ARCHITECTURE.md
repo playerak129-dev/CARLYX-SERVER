@@ -6,7 +6,7 @@ La première expérience utilisateur sera une application Web responsive. Le sit
 ## Expérience cible
 1. Welcome / présentation de CARLYX.
 2. Diagnostic automatique des prérequis et services.
-3. Création de compte et ouverture d'une session sécurisée.
+3. Prototype actuel : déverrouillage opérateur par clé temporaire et cookie signé HttpOnly. Les comptes multi-utilisateurs ne sont pas encore disponibles.
 4. Association facultative d'un ou plusieurs appareils via un code à usage unique.
 5. Connexion guidée des fournisseurs IA et intégrations.
 6. Test global, puis accès au tableau de bord.
@@ -19,8 +19,8 @@ La première expérience utilisateur sera une application Web responsive. Le sit
 - Android Agent comme exécuteur local distinct, associé par pairing temporaire.
 - Adaptateurs externes isolés derrière des contrats et des permissions explicites.
 
-## Sécurité impérative avant une vraie connexion navigateur
-Le modèle actuel utilise un bearer API_TOKEN d'opérateur unique. Ce secret ne doit JAMAIS être livré au JavaScript, au stockage local, ni au navigateur. Avant d'activer les fonctions privées de l'interface, implémenter une authentification multi-utilisateur, des sessions serveur (cookie HttpOnly, Secure, SameSite), protection CSRF, autorisation par propriétaire des ressources, limites de débit, journalisation et révocation de sessions. Le serveur doit agir comme proxy BFF vers les routes internes.
+## Sécurité et limites du prototype actuel
+Le tableau de bord utilise une clé opérateur temporaire stockée côté serveur, comparée en temps constant, avec limitation des tentatives et cookie de session signé HttpOnly, Secure en production et SameSite=Strict. Les mutations vérifient l'origine de la requête. Le bearer API_TOKEN et les identifiants de base de données ne sont jamais exposés au JavaScript. Cette protection convient uniquement au prototype mono-opérateur : elle ne remplace pas une authentification multi-utilisateur. Avant toute ouverture publique, ajouter des comptes, sessions révocables, autorisation par propriétaire des ressources, protection CSRF renforcée, limites de débit distribuées et journalisation de sécurité. Le serveur reste le proxy BFF vers les routes internes.
 
 ## Première livraison
 La première page web est un écran d'accueil et un diagnostic public en lecture seule. Elle ne collecte aucun secret, ne crée pas de mission, ne paire pas d'appareil et ne déclenche pas d'action. Elle affiche honnêtement les fonctionnalités encore en construction.
