@@ -16,14 +16,13 @@ This build is a control-plane companion only. It does not execute commands, acce
 ## Pairing procedure
 
 1. Deploy the Phase 2 server branch to the CARLYX development service after CI passes.
-2. Using the operator API token, create a pairing challenge:
-   `POST /v1/agents/pairing-challenges` with JSON `{"deviceLabel":"My Android"}`.
-3. Copy the returned one-time code. It expires after five minutes.
+2. Open the CARLYX Web dashboard, navigate to **Intégrations**, enter a device label, and select **Générer un code d'association**. The operator browser session creates the challenge; no API token is entered into the browser.
+3. Copy the displayed one-time code. It expires after five minutes and can be used only once.
 4. Open CARLYX Agent on Android, enter the HTTPS server URL and code, then select **Appairer cet appareil**.
 5. The server returns a device-specific token once. The app encrypts it with Android Keystore.
 6. Keep the app open to maintain the 60-second heartbeat. The current build does not run a background service.
 
-Never share the pairing code or device token. If the device is lost, revoke it with the operator endpoint `POST /v1/agents/{id}/revoke`.
+Never share the pairing code or device token. If the device is lost, revoke it from the CARLYX Web **Intégrations** page. The browser-session endpoint is `POST /ui/agents/{id}/revoke`.
 
 ## Build
 
