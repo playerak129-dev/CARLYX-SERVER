@@ -14,7 +14,7 @@
 
 ## Active boundaries
 - The Web dashboard is a mission-management interface, not an autonomous execution agent.
-- The planner endpoint remains disabled until a model provider is configured.
+- The planning workspace can request a structured AI draft, display assumptions and risk-labelled steps, collect up to four clarification answers, and request a revised draft. The planner endpoint remains unavailable until a model provider is configured.
 - Creating a mission persists a record and audit event; it does not execute external tasks, control Android, or operate Virtual Master.
 - Signup, multi-user login, logout/account management, ownership isolation, and session revocation remain deferred until the end of the prototype sequence. The temporary operator key is a staging gate, not a substitute for production authentication.
 - External provider credentials remain server-side only.
@@ -26,6 +26,6 @@ Add the pooled `DATABASE_URL` for the `carlyx_app_dev` role on the `dev-carlyx-s
 
 ## Next engineering gate
 1. Complete the manual Render database-secret configuration and verify live Neon persistence.
-2. Configure a model provider for planning-only drafts; keep execution disabled.
+2. Configure `PLANNER_API_BASE_URL`, `PLANNER_API_KEY`, and `PLANNER_MODEL` for planning-only drafts; keep execution disabled.
 3. Add end-to-end browser tests for session, mission create/list, and reload persistence.
 4. Complete production-grade authentication and account ownership only after the prototype workflow is accepted.
