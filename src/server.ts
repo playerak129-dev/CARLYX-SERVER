@@ -102,7 +102,11 @@ app.addHook("preHandler", async (request, reply) => {
     if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_rejected" });
     if (!hasUiSession(request)) return reply.code(401).send({ error: "ui_session_required" });
     if (!pool || !agents || !missions || !repository) {
-      return reply.code(503).send({ error: "database_unavailable", message: "Persistent services are not configured." });
+      const isSafeRead = request.method === "GET" &&
+        ["/ui/system", "/ui/missions", "/ui/activity"].includes(pathname);
+      if (!isSafeRead) {
+        return reply.code(503).send({ error: "database_unavailable", message: "Server persistence is disabled. Use local prototype drafts until DATABASE_URL is configured." });
+      }
     }
     return;
   }
@@ -158,7 +162,7 @@ app.delete("/ui/session", async (request, reply) => {
   return { authenticated: false };
 });
 app.get("/ui/system", async () => ({
-  database: "connected",
+  database: pool ? "connected" : "disabled",
   plannerConfigured: Boolean(planner),
   adapters: await Promise.all(adapters.list().map(async adapter => ({
     providerId: adapter.providerId, kind: adapter.kind, status: await adapter.status(),
@@ -168,7 +172,9 @@ app.get<{ Querystring: { limit?: number } }>("/ui/missions", {
   schema: { querystring: { type: "object", additionalProperties: false, properties: {
     limit: { type: "integer", minimum: 1, maximum: 100 },
   } } },
-}, async request => repository!.list({ limit: request.query.limit ?? 100 }));
+}, async request => repository
+  ? repository.list({ limit: request.query.limit ?? 100 })
+  : { items: [], nextCursor: undefined });
 app.post<{ Body: { goal: string; deadline?: string; priority?: "Basse" | "Normale" | "Haute" | "Critique"; constraints?: string } }>("/ui/missions", {
   schema: { body: { type: "object", additionalProperties: false, required: ["goal"], properties: {
     goal: { type: "string", minLength: 3, maxLength: 10000 },
@@ -177,6 +183,7 @@ app.post<{ Body: { goal: string; deadline?: string; priority?: "Basse" | "Normal
     constraints: { type: "string", maxLength: 3000 },
   } } },
 }, async (request, reply) => {
+  if (!missions) return reply.code(503).send({ error: "database_unavailable", message: "Server persistence is disabled. Save this draft locally in the browser." });
   const metadata = {
     deadline: request.body.deadline ?? null,
     priority: request.body.priority ?? "Normale",
@@ -186,7 +193,8 @@ app.post<{ Body: { goal: string; deadline?: string; priority?: "Basse" | "Normal
   return reply.code(201).send({ mission });
 });
 app.get("/ui/activity", async () => {
-  const result = await pool!.query(
+  if (!pool) return { events: [] };
+  const result = await pool.query(
     `SELECT e.id, e.mission_id, e.event_type, e.from_status, e.to_status, e.reason,
             e.actor_type, e.actor_id, e.occurred_at, m.goal AS mission_goal
      FROM mission_events e
