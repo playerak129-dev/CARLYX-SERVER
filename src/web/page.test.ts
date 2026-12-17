@@ -49,3 +49,13 @@ test("CARLYX UI mutations reject requests without an Origin header", async () =>
   assert.match(server, /if \(!origin\) return request\.method === "GET" \|\| request\.method === "HEAD";/);
   assert.match(server, /uiLoginBuckets\.size > 10_000/);
 });
+
+
+test("CARLYX offers a portable JSON export for browser-local drafts", async () => {
+  const html = await readFile(join(process.cwd(), "web", "index.html"), "utf8");
+  const script = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
+  assert.match(html, /id="export-drafts"/);
+  assert.match(script, /format:"carlyx-local-drafts",version:1/);
+  assert.match(script, /carlyx-brouillons-locaux\.json/);
+  assert.match(script, /addEventListener\("click",exportLocalDrafts\)/);
+});
