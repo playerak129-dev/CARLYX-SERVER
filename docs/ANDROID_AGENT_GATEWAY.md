@@ -1,6 +1,6 @@
 # Phase 2 — Android Agent Gateway
 
-Status: implementation in progress. This document defines the security boundary before device execution is enabled.
+Status: read-only diagnostics protocol implemented in the development branch; automated CI validation and a live Android pairing/command round-trip remain required.
 
 ## Scope
 
@@ -50,5 +50,5 @@ All agent endpoints use a device-specific bearer token, separate from the operat
 - Heartbeat rejects invalid and revoked credentials.
 - Device listing never reveals token digests or secrets.
 - Revocation takes effect on the next request.
-- CI covers server type-check/tests and Android APK compilation; command queue-specific automated tests remain a follow-up validation item.
+- CI covers server type-check/tests, command queue claim/completion unit tests, and Android APK compilation.\n- A live Android pairing and diagnostics round-trip must be verified before enabling broader device actions.
 - Development database migration is applied and verified.
