@@ -71,3 +71,9 @@ test("CARLYX validates and restores portable local draft backups", async () => {
   assert.match(script, /payload\?\.format!=="carlyx-local-drafts"/);
   assert.match(script, /localStorage\.setItem\(LOCAL_DRAFTS_KEY/);
 });
+
+test("CARLYX planner draft endpoint remains available without database persistence", async () => {
+  const server = await readFile(join(process.cwd(), "src", "server.ts"), "utf8");
+  assert.match(server, /const isPlannerDraft = request\.method === "POST" && pathname === "\/ui\/planner\/draft";/);
+  assert.match(server, /if \(!isSafeRead && !isPlannerDraft\)/);
+});
