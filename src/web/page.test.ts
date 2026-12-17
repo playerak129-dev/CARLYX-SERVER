@@ -77,3 +77,27 @@ test("CARLYX planner draft endpoint remains available without database persisten
   assert.match(server, /const isPlannerDraft = request\.method === "POST" && pathname === "\/ui\/planner\/draft";/);
   assert.match(server, /if \(!isSafeRead && !isPlannerDraft\)/);
 });
+
+test("CARLYX mission workspace exposes an AI planning and clarification loop", async () => {
+  const html = await readFile(join(process.cwd(), "web", "index.html"), "utf8");
+  const script = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
+  assert.match(html, /id="planner-run"/);
+  assert.match(html, /id="planner-result"/);
+  assert.match(script, /async function requestPlannerDraft\(\)/);
+  assert.match(script, /\/ui\/planner\/draft/);
+  assert.match(script, /data-planner-answer/);
+  assert.match(script, /planner-revise/);
+  assert.match(script, /escapeHTML\(s\.description\)/);
+});
+
+test("CARLYX UI planner constrains user context and never starts execution", async () => {
+  const server = await readFile(join(process.cwd(), "src", "server.ts"), "utf8");
+  const start = server.indexOf('app.post<{ Body: { goal: string; context?: Record<string, unknown> } }>("/ui/planner/draft"');
+  const end = server.indexOf('app.post<{ Body: { deviceLabel: string } }>', start);
+  const route = server.slice(start, end);
+  assert.match(route, /additionalProperties: false/);
+  assert.match(route, /clarificationAnswers/);
+  assert.match(route, /maxLength: 1000/);
+  assert.match(route, /executionStarted: false/);
+  assert.match(route, /planner_provider_failed/);
+});
