@@ -54,4 +54,5 @@ async function requestPlannerDraft(){
   }finally{button.disabled=false;button.textContent="Analyser et préparer le plan"}
 }
 $("planner-run").addEventListener("click",requestPlannerDraft);
-\ninitialize();
+
+initialize();
