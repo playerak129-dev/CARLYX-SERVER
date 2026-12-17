@@ -11,7 +11,7 @@ Native Android companion for CARLYX-SERVER. Minimum Android version: 8.0 (API 26
 - Local credential erasure.
 - HTTPS-only API requests with certificate verification and bounded network timeouts.
 
-This build is a control-plane companion only. It does not execute commands, access Accessibility Services, read other apps, run shell commands, or control Virtual Master.
+This build executes only the allowlisted `device_diagnostics` command (model, Android version, agent version, battery percentage, and foreground flag). It does not access Accessibility Services, read other apps, run shell commands, launch apps, or control Virtual Master. Polling and heartbeat stop when the activity is paused; reliable background execution is not implemented.
 
 ## Pairing procedure
 
