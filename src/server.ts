@@ -104,7 +104,8 @@ app.addHook("preHandler", async (request, reply) => {
     if (!pool || !agents || !missions || !repository) {
       const isSafeRead = request.method === "GET" &&
         ["/ui/system", "/ui/missions", "/ui/activity"].includes(pathname);
-      if (!isSafeRead) {
+      const isPlannerDraft = request.method === "POST" && pathname === "/ui/planner/draft";
+      if (!isSafeRead && !isPlannerDraft) {
         return reply.code(503).send({ error: "database_unavailable", message: "Server persistence is disabled. Use local prototype drafts until DATABASE_URL is configured." });
       }
     }
