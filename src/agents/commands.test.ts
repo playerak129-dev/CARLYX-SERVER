@@ -33,7 +33,6 @@ test("claimNextCommand claims and returns the next allowlisted diagnostic", asyn
     expires_at: new Date(Date.now() + 60_000),
   });
   const service = new AgentService(pool);
-  const expectedExpiry = (new Date(Date.now() + 60_000)).toISOString();
 
   const command = await service.claimNextCommand("device-1");
 
