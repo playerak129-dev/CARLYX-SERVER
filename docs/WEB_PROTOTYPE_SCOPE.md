@@ -5,7 +5,7 @@
 - Overview dashboard with persistent mission counters and recent mission list.
 - Mission composer with objective, optional deadline, priority, and constraints.
 - Server-backed mission list, search, status filters, and activity history when Neon is configured.
-- Browser-local draft fallback when Neon is unavailable; local drafts remain visible if Neon is configured later, but are not automatically migrated. Operators can export local drafts as versioned JSON for backup.
+- Browser-local draft fallback when Neon is unavailable; local drafts remain visible if Neon is configured later, but are not automatically migrated. Operators can export and restore local drafts using versioned JSON backups.
 - Mission metadata stored in the existing Neon `missions.metadata` JSONB column.
 - Temporary single-operator access gate with constant-time key comparison, login rate limiting, and an eight-hour signed HttpOnly cookie.
 - Same-origin protection on dashboard mutations; browser code never receives API or database credentials.
