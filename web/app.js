@@ -27,4 +27,31 @@ $("mission-form").addEventListener("submit",async event=>{event.preventDefault()
 $("mission-search").addEventListener("input",renderMissions);$("mission-filter").addEventListener("change",renderMissions);
 $("export-drafts").addEventListener("click",exportLocalDrafts);$("import-drafts").addEventListener("click",()=>$("draft-import-file").click());$("draft-import-file").addEventListener("change",async event=>{await importLocalDrafts(event.target.files?.[0]);event.target.value="";});
 $("refresh-data").addEventListener("click",async()=>{try{await Promise.all([refreshData(),health()]);toast("Données actualisées.")}catch(error){toast(error.message)}});
-initialize();
+
+async function requestPlannerDraft(){
+  const goal=$("goal").value.trim();
+  if(goal.length<3){toast("Décris d'abord ton objectif (3 caractères minimum).");$("goal").focus();return}
+  const button=$("planner-run");
+  const answers={};
+  document.querySelectorAll("[data-planner-answer]").forEach(input=>{const value=input.value.trim();if(value)answers[input.dataset.plannerAnswer]=value});
+  const context={deadline:$("deadline").value||null,priority:$("priority").value,constraints:$("constraints").value.trim(),clarificationAnswers:answers};
+  button.disabled=true;button.textContent="Analyse en cours…";
+  const panel=$("planner-result"),body=$("planner-result-body");
+  panel.style.display="block";$("planner-result-status").textContent="Analyse";body.textContent="CARLYX analyse l'objectif et prépare une proposition…";
+  try{
+    const result=await api("/ui/planner/draft",{method:"POST",body:JSON.stringify({goal,context})});
+    const draft=result.draft;
+    $("planner-result-status").textContent=draft.readyForApproval?"Plan à examiner":"Précisions requises";
+    const questions=draft.questions.map(q=>'<div class="field" style="margin:12px 0"><label>'+escapeHTML(q.question)+(q.required?' · obligatoire':' · facultatif')+'</label><p class="small muted">'+escapeHTML(q.reason)+'</p><textarea data-planner-answer="'+escapeHTML(q.id)+'" maxlength="1000" placeholder="Ta réponse…"></textarea></div>').join("");
+    const assumptions=draft.assumptions.length?'<h3>Hypothèses</h3><ul>'+draft.assumptions.map(a=>'<li>'+escapeHTML(a)+'</li>').join("")+'</ul>':"";
+    const steps='<h3>Étapes proposées</h3><ol>'+draft.steps.map(s=>'<li style="margin:9px 0"><b>'+escapeHTML(s.title)+'</b><div class="small muted">'+escapeHTML(s.description)+'</div><span class="tag '+(s.risk==="sensitive"||s.risk==="irreversible"?"amber":"blue")+'">'+escapeHTML(s.risk)+(s.requiresApproval?" · accord requis":"")+'</span></li>').join("")+'</ol>';
+    body.innerHTML='<h3>'+escapeHTML(draft.summary)+'</h3><p>'+escapeHTML(draft.objective)+'</p>'+assumptions+(questions?'<h3>Questions de clarification</h3>'+questions:"")+steps+'<div class="notice">'+(draft.readyForApproval?"Le plan peut être examiné pour validation.":"Réponds aux questions nécessaires, puis demande une nouvelle analyse.")+' Aucun travail externe n’a été exécuté.</div>'+(questions?'<div class="actions" style="margin-top:14px"><button class="btn" id="planner-revise" type="button">Réviser avec mes réponses</button></div>':"");
+    const revise=$("planner-revise");if(revise)revise.addEventListener("click",requestPlannerDraft);
+  }catch(error){
+    $("planner-result-status").textContent="Indisponible";
+    body.textContent=error.status===503?"Le moteur de planification n'est pas configuré sur le serveur. Les brouillons restent disponibles.":error.status===401?"La session a expiré. Déverrouille CARLYX à nouveau.":"La planification a échoué. Aucun travail externe n'a été exécuté.";
+    if(error.status===401)showGate("Votre session a expiré.");
+  }finally{button.disabled=false;button.textContent="Analyser et préparer le plan"}
+}
+$("planner-run").addEventListener("click",requestPlannerDraft);
+\ninitialize();
