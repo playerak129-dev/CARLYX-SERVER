@@ -131,6 +131,7 @@ public final class MainActivity extends Activity {
                         codeInput.setText("");
                         pairButton.setEnabled(true);
                         updateStatus("Appareil appairé. Identifiant : " + newId);
+                        startHeartbeatLoop();
                     });
                 } catch (Exception error) {
                     runOnUiThread(() -> {
