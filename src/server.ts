@@ -122,13 +122,14 @@ app.addHook("preHandler", async (request, reply) => {
   const isPairingRequest = pathname === "/v1/agents/pair";
   const pathParts = pathname.split("/");
   const isAgentHeartbeat = pathParts.length === 5 && pathParts[1] === "v1" && pathParts[2] === "agents" && pathParts[4] === "heartbeat";
-  if (!isPairingRequest && !isAgentHeartbeat && !validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
+  const isAgentCommandRequest = pathParts[1] === "v1" && pathParts[2] === "agents" && (pathParts[4] === "commands" || (pathParts[4] === "commands" && pathParts[6] === "result"));
+  if (!isPairingRequest && !isAgentHeartbeat && !isAgentCommandRequest && !validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
     return reply.code(401).send({ error: "unauthorized", message: "A valid API bearer token is required." });
   }
   if (!pool || !agents) {
     return reply.code(503).send({ error: "database_unavailable", message: "Agent persistence is not configured." });
   }
-  if (!isPairingRequest && !isAgentHeartbeat && (!missions || !repository)) {
+  if (!isPairingRequest && !isAgentHeartbeat && !isAgentCommandRequest && (!missions || !repository)) {
     return reply.code(503).send({ error: "database_unavailable", message: "Mission persistence is not configured." });
   }
 });
@@ -182,6 +183,23 @@ app.post<{ Params: { id: string } }>("/ui/agents/:id/revoke", {
   const revoked = await agents!.revoke(request.params.id);
   return revoked ? { revoked: true } : reply.code(404).send({ error: "agent_not_found_or_already_revoked" });
 });
+
+
+app.post<{ Params: { id: string } }>("/ui/agents/:id/diagnostics", {
+  schema: { params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
+}, async (request, reply) => {
+  try {
+    const command = await agents!.enqueueDiagnostics(request.params.id);
+    return reply.code(202).send({ command });
+  } catch (error) {
+    if (error instanceof Error && error.message === "agent_not_found_or_revoked") {
+      return reply.code(404).send({ error: "agent_not_found_or_revoked" });
+    }
+    throw error;
+  }
+});
+
+app.get("/ui/agent-commands", async () => ({ commands: await agents!.listCommands() }));
 
 app.get("/ui/system", async () => ({
   database: pool ? "connected" : "disabled",
@@ -306,6 +324,40 @@ app.post<{ Params: { id: string }; Body: { agentVersion: string } }>("/v1/agents
   if (!identity || identity.id !== request.params.id) return reply.code(401).send({ error: "agent_unauthorized" });
   const updated = await agents!.heartbeat(identity.id, request.body.agentVersion);
   return updated ? { status: "online", agentId: identity.id, serverTime: new Date().toISOString() } : reply.code(401).send({ error: "agent_revoked" });
+});
+
+
+app.get<{ Params: { id: string } }>("/v1/agents/:id/commands", {
+  schema: { params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
+}, async (request, reply) => {
+  const token = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : "";
+  const identity = await agents!.authenticate(token);
+  if (!identity || identity.id !== request.params.id || !identity.scopes.includes("commands:poll")) {
+    return reply.code(401).send({ error: "agent_unauthorized" });
+  }
+  const command = await agents!.claimNextCommand(identity.id);
+  return { command };
+});
+
+app.post<{ Params: { id: string; commandId: string }; Body: { status: "succeeded" | "failed"; result: Record<string, unknown>; errorCode?: string } }>("/v1/agents/:id/commands/:commandId/result", {
+  schema: {
+    params: { type: "object", required: ["id", "commandId"], properties: {
+      id: { type: "string", format: "uuid" }, commandId: { type: "string", format: "uuid" },
+    } },
+    body: { type: "object", additionalProperties: false, required: ["status", "result"], properties: {
+      status: { type: "string", enum: ["succeeded", "failed"] },
+      result: { type: "object", maxProperties: 20 },
+      errorCode: { type: "string", maxLength: 80 },
+    } },
+  },
+}, async (request, reply) => {
+  const token = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : "";
+  const identity = await agents!.authenticate(token);
+  if (!identity || identity.id !== request.params.id || !identity.scopes.includes("commands:result")) {
+    return reply.code(401).send({ error: "agent_unauthorized" });
+  }
+  const accepted = await agents!.completeCommand(identity.id, request.params.commandId, request.body.status, request.body.result, request.body.errorCode);
+  return accepted ? { accepted: true } : reply.code(409).send({ error: "command_not_claimed_expired_or_revoked" });
 });
 
 app.get("/v1/adapters", async () => ({
