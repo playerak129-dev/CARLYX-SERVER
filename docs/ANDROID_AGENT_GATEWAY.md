@@ -20,12 +20,16 @@ Pairing challenges expire after five minutes and are single-use. Device tokens a
 
 - `POST /v1/agents/pair`: exchange one-time code for device credentials.
 - `POST /v1/agents/:id/heartbeat`: update last-seen time and agent version using the device-specific bearer token.
+- `GET /v1/agents/:id/commands`: poll one queued, unexpired command using the device-specific bearer token and `commands:poll` scope.
+- `POST /v1/agents/:id/commands/:commandId/result`: submit a bounded result using the device-specific bearer token and `commands:result` scope.
+- `POST /ui/agents/:id/diagnostics`: operator-session-protected enqueue of a read-only device diagnostic.
+- `GET /ui/agent-commands`: operator-session-protected recent command status.
 - `POST /ui/agents/pairing-challenges`: browser-session-protected challenge creation from the Integrations page.
 - `GET /ui/agents`: browser-session-protected device inventory without secrets.
 - `POST /ui/agents/:id/revoke`: browser-session-protected device revocation.
 - The lower-level `/v1/agents/*` endpoints remain protected by the server API bearer token for trusted clients.
 
-All agent endpoints use a device-specific bearer token, separate from the operator API token. The server stores only token digests and rejects revoked devices. Command polling, command results, and execution are deliberately deferred to Phase 3 so no unverified action can be dispatched by the initial companion.
+All agent endpoints use a device-specific bearer token, separate from the operator API token. The server stores only token digests and rejects revoked devices. Phase 3 adds a strict command allowlist containing only `device_diagnostics`. The Android companion polls while the app is foregrounded, reports model, Android version, agent version, battery percentage, and foreground state, and returns the result. The command cannot launch apps, read personal files, inject input, execute shell commands, or control Virtual Master. Commands expire after two minutes; result payloads are limited to 8 KB.
 
 ## Security invariants
 
@@ -35,7 +39,7 @@ All agent endpoints use a device-specific bearer token, separate from the operat
 - Agent identity is derived from the validated credential, never from request-body claims.
 - Device metadata and command payloads are untrusted input and strictly schema-validated.
 - No arbitrary shell, script, accessibility, input injection, or Virtual Master control is exposed in this phase.
-- No command dispatch endpoint exists in this phase; command types and execution remain disabled until Phase 3 defines policy and verification.
+- Only the explicitly allowlisted read-only `device_diagnostics` command can be queued; unknown command types are rejected by the database constraint and Android client.
 - Operator-only endpoints remain protected by the existing API token.
 - The production Neon branch is not used for migrations or tests; development branch only.
 
@@ -46,5 +50,5 @@ All agent endpoints use a device-specific bearer token, separate from the operat
 - Heartbeat rejects invalid and revoked credentials.
 - Device listing never reveals token digests or secrets.
 - Revocation takes effect on the next request.
-- CI covers validation, expiry, replay, credential hashing, server type-check/tests, and Android APK compilation.
+- CI covers server type-check/tests and Android APK compilation; command queue-specific automated tests remain a follow-up validation item.
 - Development database migration is applied and verified.
