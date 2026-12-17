@@ -44,7 +44,7 @@ public final class MainActivity extends Activity {
         tokenStore = new SecureTokenStore(this);
         buildInterface();
         android.content.SharedPreferences prefs = getSharedPreferences("agent_settings", MODE_PRIVATE);
-        serverInput.setText(prefs.getString("server_url", "https://carlyx-core.onrender.com"));
+        serverInput.setText(prefs.getString("server_url", "https://carlyx-prototype-web.onrender.com"));
         serverBaseUrl = serverInput.getText().toString();
         deviceId = prefs.getString("device_id", null);
         updateStatus("Agent prêt. Aucun appareil appairé.");
