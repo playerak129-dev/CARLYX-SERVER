@@ -62,9 +62,9 @@ function hasUiSession(request: { headers: { cookie?: string } }): boolean {
   if (!Number.isSafeInteger(expiry) || expiry <= Math.floor(Date.now() / 1000) || expiry > Math.floor(Date.now() / 1000) + uiSessionSeconds + 60) return false;
   return constantTimeStringEqual(signature, uiSignature(expiresAt));
 }
-function sameOrigin(request: { headers: { origin?: string; host?: string } }): boolean {
+function sameOrigin(request: { method: string; headers: { origin?: string; host?: string } }): boolean {
   const origin = request.headers.origin;
-  if (!origin) return true;
+  if (!origin) return request.method === "GET" || request.method === "HEAD";
   const host = request.headers.host ?? "";
   return origin === `https://${host}` || (process.env.NODE_ENV !== "production" && origin === `http://${host}`);
 }
@@ -140,6 +140,9 @@ app.post<{ Body: { accessKey: string } }>("/ui/session", {
 }, async (request, reply) => {
   if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_rejected" });
   const now = Date.now();
+  if (uiLoginBuckets.size > 10_000) {
+    for (const [ip, value] of uiLoginBuckets) if (value.resetAt <= now) uiLoginBuckets.delete(ip);
+  }
   const bucket = uiLoginBuckets.get(request.ip);
   if (!bucket || bucket.resetAt <= now) uiLoginBuckets.set(request.ip, { count: 1, resetAt: now + 15 * 60_000 });
   else if (bucket.count >= 10) return reply.code(429).header("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000))).send({ error: "login_rate_limited" });
