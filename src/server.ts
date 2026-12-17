@@ -165,6 +165,24 @@ app.delete("/ui/session", async (request, reply) => {
   reply.header("Set-Cookie", `carlyx_session=; Path=/; HttpOnly${secure}; SameSite=Strict; Max-Age=0`);
   return { authenticated: false };
 });
+app.post<{ Body: { deviceLabel: string } }>("/ui/agents/pairing-challenges", {
+  schema: { body: { type: "object", additionalProperties: false, required: ["deviceLabel"], properties: {
+    deviceLabel: { type: "string", minLength: 1, maxLength: 80 },
+  } } },
+}, async (request, reply) => {
+  const challenge = await agents!.createPairingChallenge(request.body.deviceLabel);
+  return reply.code(201).send({ challengeId: challenge.id, code: challenge.code, expiresAt: challenge.expiresAt });
+});
+
+app.get("/ui/agents", async () => ({ devices: await agents!.listDevices() }));
+
+app.post<{ Params: { id: string } }>("/ui/agents/:id/revoke", {
+  schema: { params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
+}, async (request, reply) => {
+  const revoked = await agents!.revoke(request.params.id);
+  return revoked ? { revoked: true } : reply.code(404).send({ error: "agent_not_found_or_already_revoked" });
+});
+
 app.get("/ui/system", async () => ({
   database: pool ? "connected" : "disabled",
   plannerConfigured: Boolean(planner),
