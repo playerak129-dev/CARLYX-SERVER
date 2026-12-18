@@ -67,6 +67,7 @@ public final class MainActivity extends Activity {
             }
         } catch (Exception error) {
             tokenStore.clear();
+            WorkManager.getInstance(getApplicationContext()).cancelUniqueWork("carlyx-agent-heartbeat");
             updateStatus("Identifiants illisibles : appairage requis.");
         }
     }
@@ -255,6 +256,7 @@ public final class MainActivity extends Activity {
         } catch (Exception error) {
             if (error.getMessage() != null && error.getMessage().contains("HTTP 401")) {
                 tokenStore.clear();
+                WorkManager.getInstance(getApplicationContext()).cancelUniqueWork("carlyx-agent-heartbeat");
                 deviceId = null;
                 getSharedPreferences("agent_settings", MODE_PRIVATE).edit().remove("device_id").apply();
             }
@@ -299,6 +301,7 @@ public final class MainActivity extends Activity {
         } catch (Exception error) {
             if (error.getMessage() != null && error.getMessage().contains("HTTP 401")) {
                 tokenStore.clear();
+                WorkManager.getInstance(getApplicationContext()).cancelUniqueWork("carlyx-agent-heartbeat");
                 deviceId = null;
                 getSharedPreferences("agent_settings", MODE_PRIVATE).edit().remove("device_id").apply();
             }
