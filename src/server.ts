@@ -161,6 +161,7 @@ app.post<{ Body: { accessKey: string } }>("/ui/session", {
   else if (bucket.count >= 10) return reply.code(429).header("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000))).send({ error: "login_rate_limited" });
   else bucket.count += 1;
   if (!prototypeAccessKey) return reply.code(503).send({ error: "prototype_access_not_configured" });
+  if (prototypeAccessKey.length < 24) return reply.code(503).send({ error: "prototype_access_key_too_short" });
   if (!configuredOperatorId) return reply.code(503).send({ error: "operator_identity_not_configured" });
   if (!constantTimeStringEqual(request.body.accessKey, prototypeAccessKey)) {
     return reply.code(401).send({ error: "invalid_access_key" });
