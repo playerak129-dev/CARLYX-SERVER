@@ -14,6 +14,13 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.work.Constraints;
+import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.PeriodicWorkRequest;
+import androidx.work.PeriodicWorkRequestBuilder;
+import androidx.work.WorkManager;
+
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -24,6 +31,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public final class MainActivity extends Activity {
     private static final String AGENT_VERSION = "0.1.0";
@@ -55,6 +63,7 @@ public final class MainActivity extends Activity {
         try {
             if (tokenStore.read() != null && deviceId != null) {
                 updateStatus("Identifiants sécurisés présents. Connexion en attente.");
+                scheduleBackgroundHeartbeat();
             }
         } catch (Exception error) {
             tokenStore.clear();
@@ -124,6 +133,7 @@ public final class MainActivity extends Activity {
                     tokenStore.save(token);
                     deviceId = newId;
                     serverBaseUrl = base;
+                    scheduleBackgroundHeartbeat();
                     getSharedPreferences("agent_settings", MODE_PRIVATE).edit()
                             .putString("server_url", base)
                             .putString("device_id", newId)
@@ -153,6 +163,7 @@ public final class MainActivity extends Activity {
         root.addView(disconnectButton, matchWrap());
         disconnectButton.setOnClickListener(view -> {
             tokenStore.clear();
+            WorkManager.getInstance(getApplicationContext()).cancelUniqueWork("carlyx-agent-heartbeat");
             deviceId = null;
             getSharedPreferences("agent_settings", MODE_PRIVATE).edit().remove("device_id").apply();
             updateStatus("Identifiants locaux effacés. L'appareil reste à révoquer côté serveur.");
@@ -192,6 +203,20 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         if (isFinishing()) executor.shutdown();
+    }
+
+    private void scheduleBackgroundHeartbeat() {
+        Constraints constraints = new Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build();
+        PeriodicWorkRequest request = new PeriodicWorkRequestBuilder<AgentHeartbeatWorker>(
+                15, TimeUnit.MINUTES)
+                .setConstraints(constraints)
+                .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL,
+                        30, TimeUnit.SECONDS)
+                .build();
+        WorkManager.getInstance(getApplicationContext()).enqueueUniquePeriodicWork(
+                "carlyx-agent-heartbeat", ExistingPeriodicWorkPolicy.UPDATE, request);
     }
 
     private void startHeartbeatLoop() {
