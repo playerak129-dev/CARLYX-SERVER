@@ -40,6 +40,7 @@ public final class MainActivity extends Activity {
     private volatile String serverBaseUrl;
     private Runnable heartbeatLoop;
     private volatile long lastHeartbeatAt;
+    private volatile boolean activityForeground;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -176,11 +177,13 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityForeground = true;
         startHeartbeatLoop();
     }
 
     @Override
     protected void onPause() {
+        activityForeground = false;
         super.onPause();
         if (heartbeatLoop != null) handler.removeCallbacks(heartbeatLoop);
     }
@@ -255,7 +258,7 @@ public final class MainActivity extends Activity {
                 result.put("androidVersion", Build.VERSION.RELEASE);
                 result.put("agentVersion", AGENT_VERSION);
                 result.put("batteryPercent", batteryLevel);
-                result.put("appForeground", true);
+                result.put("appForeground", activityForeground);
                 result.put("executionMode", "read_only_diagnostics");
             } else {
                 status = "failed";
