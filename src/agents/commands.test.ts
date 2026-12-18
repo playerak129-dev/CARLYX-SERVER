@@ -42,6 +42,7 @@ test("claimNextCommand claims and returns the next allowlisted diagnostic", asyn
   assert.ok(command?.expiresAt);
   assert.ok(calls.some(call => call.sql === "BEGIN"));
   assert.ok(calls.some(call => call.sql.includes("FOR UPDATE SKIP LOCKED")));
+  assert.ok(calls.some(call => call.sql.includes("SET status = 'queued', claimed_at = NULL") && call.sql.includes("INTERVAL '60 seconds'")));
   assert.ok(calls.some(call => call.sql.includes("SET status = 'claimed'")));
   assert.ok(calls.some(call => call.sql === "COMMIT"));
 });
