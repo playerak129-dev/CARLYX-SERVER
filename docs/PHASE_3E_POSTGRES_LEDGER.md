@@ -12,7 +12,7 @@ This phase introduces a PostgreSQL-backed implementation of the existing command
 
 ## Important limits
 - The SQL file is a reviewed schema proposal, not an applied migration.
-- The ledger currently records the first terminal result but does not yet implement lease expiry, stale-reservation reconciliation, or safe re-dispatch.
+- A conservative recovery policy distinguishes fresh reservations, stale reservations, accepted acknowledgements, and consistent terminal results. It never re-dispatches automatically.\n- Accepted acknowledgements remain non-terminal and require reconciliation; only completed, failed, or needs_user results can close a mission action.
 - A timeout remains an unknown outcome. Do not automatically send a replacement command until the previous command has been reconciled.
 - The ledger key and payload digest are integrity/idempotency identifiers, not authentication.
 - Database credentials must remain in Core's secret store and must never be passed to workers or the planner.
@@ -20,7 +20,7 @@ This phase introduces a PostgreSQL-backed implementation of the existing command
 ## Required before deployment
 1. Review the schema and apply it only through a separately approved migration.
 2. Test concurrent reservations against a disposable PostgreSQL database.
-3. Add stale-reservation reconciliation and operator-visible recovery states.
+3. Connect the recovery policy to durable row loading and operator-visible reconciliation; no automatic re-dispatch until evidence proves the previous command did not execute.
 4. Add retention, backup, monitoring, and least-privilege database role.
 5. Keep network egress isolation and worker authentication gates from Phase 3D.
 
