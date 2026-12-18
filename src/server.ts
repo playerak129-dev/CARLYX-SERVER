@@ -275,7 +275,14 @@ app.post<{ Body: { goal: string; context?: Record<string, unknown> } }>("/ui/pla
     return { ...result, executionStarted: false };
   } catch (error) {
     request.log.error({ err: error }, "UI planner draft failed");
-    return reply.code(502).send({ error: "planner_provider_failed", message: "La planification a échoué. Aucune action externe n'a été exécutée." });
+    const providerMessage = error instanceof Error ? error.message : "";
+    if (providerMessage.includes("(HTTP 403)")) {
+      return reply.code(502).send({ error: "planner_access_denied", message: "Le fournisseur IA refuse l'accès (HTTP 403). Vérifie les crédits prépayés Neon AI Gateway et l'accès autorisé au modèle configuré. Aucune action externe n'a été exécutée." });
+    }
+    if (providerMessage.includes("(HTTP 401)")) {
+      return reply.code(502).send({ error: "planner_credentials_rejected", message: "Le fournisseur IA a refusé les identifiants configurés. Vérifie le jeton Neon AI Gateway côté serveur. Aucune action externe n'a été exécutée." });
+    }
+    return reply.code(502).send({ error: "planner_provider_failed", message: "Le fournisseur IA n'a pas répondu correctement. Réessaie plus tard. Aucune action externe n'a été exécutée." });
   }
 });
 
