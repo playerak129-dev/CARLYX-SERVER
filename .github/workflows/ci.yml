@@ -21,7 +21,9 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
-      - name: Install Playwright Chromium\n        run: npx playwright install --with-deps chromium\n      - name: Type-check
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Type-check
         run: npm run typecheck
       - name: Check browser JavaScript syntax
         run: node --check web/app.js
