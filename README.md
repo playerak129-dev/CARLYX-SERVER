@@ -44,8 +44,8 @@ GitHub Actions type-checks, builds, and runs unit tests on pushes and pull reque
 - `DATABASE_URL`: Neon PostgreSQL connection string; required for mission API.
 - `API_TOKEN`: long random bearer token; required for all /v1 API routes.
 - `DB_POOL_MAX`: optional integer from 1 to 20; defaults to 5.
-- `PLANNER_API_BASE_URL`, `PLANNER_API_KEY`, `PLANNER_MODEL`: primary OpenAI-compatible planning provider.
-- `PLANNER_FALLBACK_API_BASE_URL`, `PLANNER_FALLBACK_API_KEY`, `PLANNER_FALLBACK_MODEL`: optional secondary provider, tried automatically if the primary provider fails. Groq supports the OpenAI-compatible endpoint `https://api.groq.com/openai/v1`; its published Free plan has request/token limits and does not require upgrading to the paid Developer tier. Example free-plan model: `openai/gpt-oss-20b`. Gemini AI Studio is also compatible at `https://generativelanguage.googleapis.com/v1beta/openai`, but free-tier API eligibility varies by project and may return HTTP 403. Store any API key only in the hosting provider's secret manager.
+- `PLANNER_API_BASE_URL`, `PLANNER_API_KEY`, `PLANNER_MODEL`: primary OpenAI-compatible planning provider. Optional `PLANNER_PROVIDER_ID` labels it in planner responses (defaults to `primary`).
+- `PLANNER_FALLBACK_API_BASE_URL`, `PLANNER_FALLBACK_API_KEY`, `PLANNER_FALLBACK_MODEL`: optional secondary provider, tried automatically if the primary provider fails. Optional `PLANNER_FALLBACK_PROVIDER_ID` labels it in responses (defaults to `fallback`). Groq supports the OpenAI-compatible endpoint `https://api.groq.com/openai/v1`; its published Free plan has request/token limits and does not require upgrading to the paid Developer tier. Example free-plan model: `openai/gpt-oss-20b`. Gemini AI Studio is also compatible at `https://generativelanguage.googleapis.com/v1beta/openai`, but free-tier API eligibility varies by project and may return HTTP 403. Store any API key only in the hosting provider's secret manager.
 - Provider fallback applies only to planning requests. It does not execute actions, bypass approval gates, or guarantee a free quota.
 - `HOST`, `PORT`, `LOG_LEVEL`: standard server settings.
 
