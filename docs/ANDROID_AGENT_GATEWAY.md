@@ -1,47 +1,54 @@
 # Phase 2 — Android Agent Gateway
 
-Status: read-only diagnostics protocol implemented in the development branch; automated CI validation and a live Android pairing/command round-trip remain required.
+Status: pairing, device authentication, heartbeat, and a read-only diagnostics command queue are implemented in the development branch. CI has built the debug APK. A live pairing/command/result round-trip on a real Android device and inside the intended Virtual Master guest has not yet been verified.
 
 ## Scope
 
-Phase 2 establishes authenticated device identity and a narrow control-plane protocol. It does not yet execute arbitrary Android actions or control Virtual Master.
+This phase establishes authenticated device identity and a narrow command protocol. It does not provide general Android automation and does not control Virtual Master.
 
 ## Pairing lifecycle
 
-1. The operator opens Integrations in CARLYX Web and creates a short-lived pairing challenge using the authenticated HttpOnly browser session.
-2. The server returns a high-entropy one-time code. The database stores only its SHA-256 digest, expiry, requested device label, and consumed timestamp.
-3. The operator enters the displayed code into the Android companion, which submits the code and device metadata over HTTPS.
-4. The server atomically consumes the challenge and issues a random device bearer token. Only its SHA-256 digest is persisted; the raw token is returned once.
-5. The operator can revoke a device. Revocation is checked on every authenticated agent request.
+1. The operator opens CARLYX Web and creates a pairing challenge from the Integrations page.
+2. The dashboard request is authenticated by the signed HttpOnly browser session, not by exposing the operator API token to JavaScript.
+3. The server returns a high-entropy one-time code. The database stores only its SHA-256 digest, expiry, requested device label, and consumed timestamp.
+4. The operator enters the code in the Android companion, which submits it and device metadata over HTTPS.
+5. The server atomically consumes the challenge and issues a random device bearer token. Only its SHA-256 digest is persisted; the raw token is returned once.
+6. The operator can revoke a device from the dashboard. Revocation is checked on every authenticated agent request.
 
-Pairing challenges expire after five minutes and are single-use. Device tokens are random, revocable, and never logged or returned by list endpoints.
+Pairing challenges expire after five minutes and are single-use. Device tokens are random, revocable, and never returned by list endpoints.
 
-## Agent protocol implemented in Phase 2
+## Authentication boundaries
+
+- Browser operator routes under `/ui/*` require a signed HttpOnly session cookie and same-origin validation for mutations.
+- `POST /v1/agents/pair` is authenticated by the one-time pairing code.
+- Heartbeat, command polling, and command-result routes use the device-specific bearer token, verify that the token belongs to the device ID in the URL, and enforce the relevant scope.
+- Trusted-client operator routes under `/v1/agents/*` use the server-side `API_TOKEN`.
+- The operator API token is never embedded in the Android APK or browser JavaScript.
+
+## Agent protocol
 
 - `POST /v1/agents/pair`: exchange one-time code for device credentials.
-- `POST /v1/agents/:id/heartbeat`: update last-seen time and agent version using the device-specific bearer token.
-- `GET /v1/agents/:id/commands`: poll one queued, unexpired command using the device-specific bearer token and `commands:poll` scope.
-- `POST /v1/agents/:id/commands/:commandId/result`: submit a bounded result using the device-specific bearer token and `commands:result` scope.
+- `POST /v1/agents/:id/heartbeat`: update last-seen time and agent version.
+- `GET /v1/agents/:id/commands`: poll one queued, unexpired command.
+- `POST /v1/agents/:id/commands/:commandId/result`: submit a bounded result.
 - `POST /ui/agents/:id/diagnostics`: operator-session-protected enqueue of a read-only device diagnostic.
 - `GET /ui/agent-commands`: operator-session-protected recent command status.
-- `POST /ui/agents/pairing-challenges`: browser-session-protected challenge creation from the Integrations page.
-- `GET /ui/agents`: browser-session-protected device inventory without secrets.
+- `POST /ui/agents/pairing-challenges`: browser-session-protected challenge creation.
+- `GET /ui/agents`: browser-session-protected device inventory.
 - `POST /ui/agents/:id/revoke`: browser-session-protected device revocation.
-- The lower-level `/v1/agents/*` endpoints remain protected by the server API bearer token for trusted clients.
 
-All agent endpoints use a device-specific bearer token, separate from the operator API token. The server stores only token digests and rejects revoked devices. Phase 3 adds a strict command allowlist containing only `device_diagnostics`. The Android companion polls while the app is foregrounded, reports model, Android version, agent version, battery percentage, and foreground state, and returns the result. The command cannot launch apps, read personal files, inject input, execute shell commands, or control Virtual Master. Commands expire after two minutes; result payloads are limited to 8 KB.
+The Android companion polls while the app is foregrounded and reports model, Android version, agent version, battery percentage, and foreground state. WorkManager sends only a low-frequency best-effort heartbeat in the background; it does not execute commands in the background. Commands expire after two minutes; result payloads are limited to 8 KB.
 
 ## Security invariants
 
-- HTTPS is required in production.
+- HTTPS is required in production; Android certificate validation remains enabled.
 - Pairing codes are one-time, short-lived, and stored as digests.
-- Device credentials are independently revocable.
+- Device credentials are independently revocable and stored encrypted at rest using Android Keystore.
 - Agent identity is derived from the validated credential, never from request-body claims.
 - Device metadata and command payloads are untrusted input and strictly schema-validated.
-- No arbitrary shell, script, accessibility, input injection, or Virtual Master control is exposed in this phase.
-- Only the explicitly allowlisted read-only `device_diagnostics` command can be queued; unknown command types are rejected by the database constraint and Android client.
-- Operator-only endpoints remain protected by the existing API token.
-- The production Neon branch is not used for migrations or tests; development branch only.
+- No arbitrary shell, script, accessibility, input injection, or Virtual Master control is exposed.
+- Only the allowlisted read-only `device_diagnostics` command can be queued.
+- Production Neon is not used for development migrations or tests.
 
 ## Exit criteria
 
@@ -50,5 +57,11 @@ All agent endpoints use a device-specific bearer token, separate from the operat
 - Heartbeat rejects invalid and revoked credentials.
 - Device listing never reveals token digests or secrets.
 - Revocation takes effect on the next request.
-- CI covers server type-check/tests, command queue claim/completion unit tests, and Android APK compilation.\n- A live Android pairing and diagnostics round-trip must be verified before enabling broader device actions.
-- Development database migration is applied and verified.
+- CI covers server type-check/tests and Android APK compilation.
+- A live Android pairing, heartbeat, diagnostics poll, and result round-trip are verified on the target device.
+- The development database migration is applied and verified.
+- The Virtual Master guest lifecycle and background behavior are separately validated before relying on them.
+
+## Explicit non-goals
+
+This phase does not enable remote control of arbitrary apps, screen scraping, accessibility automation, arbitrary shell commands, file browsing, or Virtual Master operation. Any future capability requires a separate threat model, least-privilege scope, explicit user approval, and independent verification.
