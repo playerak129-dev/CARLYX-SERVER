@@ -57,7 +57,7 @@ export class PostgresCommandLedger implements CommandLedger {
         [command.workerId, command.missionId, command.actionId, command.idempotencyKey],
       );
       await client.query("COMMIT");
-      if (existing.rowCount !== 1) throw new Error("worker_ledger_conflict_row_missing");
+      if (existing.rowCount !== 1 || !existing.rows[0]) throw new Error("worker_ledger_conflict_row_missing");
       return existing.rows[0].payload_digest === digest
         ? { accepted: false, reason: "already_reserved" }
         : { accepted: false, reason: "idempotency_conflict" };
