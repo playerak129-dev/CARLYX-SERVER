@@ -16,6 +16,7 @@ import { FallbackPlannerProvider } from "./planner/fallback-provider.js";
 import { PlannerService } from "./planner/service.js";
 import { resolveApprovalExpiry } from "./security/approval-expiry.js";
 import { AgentService } from "./agents/service.js";
+import { usesDeviceCredentialRoute } from "./security/agent-route-auth.js";
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? "info" },
@@ -130,17 +131,16 @@ app.addHook("preHandler", async (request, reply) => {
   else if (bucket.count >= 60) return reply.code(429).header("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000))).send({ error: "rate_limited" });
   else bucket.count += 1;
   if (rateBuckets.size > 10_000) for (const [ip, value] of rateBuckets) if (value.resetAt <= now) rateBuckets.delete(ip);
-  const isPairingRequest = pathname === "/v1/agents/pair";
-  const pathParts = pathname.split("/");
-  const isAgentHeartbeat = pathParts.length === 5 && pathParts[1] === "v1" && pathParts[2] === "agents" && pathParts[4] === "heartbeat";
-  const isAgentCommandRequest = pathParts[1] === "v1" && pathParts[2] === "agents" && (pathParts[4] === "commands" || (pathParts[4] === "commands" && pathParts[6] === "result"));
-  if (!isPairingRequest && !isAgentHeartbeat && !isAgentCommandRequest && !validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
+  const isPairingRequest = request.method === "POST" && pathname === "/v1/agents/pair";
+  const isDeviceCredentialRequest = usesDeviceCredentialRoute(request.method, pathname);
+  const isAgentCredentialRequest = isPairingRequest || isDeviceCredentialRequest;
+  if (!isAgentCredentialRequest && !validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
     return reply.code(401).send({ error: "unauthorized", message: "A valid API bearer token is required." });
   }
   if (!pool || !agents) {
     return reply.code(503).send({ error: "database_unavailable", message: "Agent persistence is not configured." });
   }
-  if (!isPairingRequest && !isAgentHeartbeat && !isAgentCommandRequest && (!missions || !repository)) {
+  if (!isAgentCredentialRequest && (!missions || !repository)) {
     return reply.code(503).send({ error: "database_unavailable", message: "Mission persistence is not configured." });
   }
 });
