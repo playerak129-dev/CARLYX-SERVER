@@ -21,7 +21,8 @@ test("rejects modified identity, expiry, signature, and secret", () => {
   assert.equal(verifyOperatorSessionToken(`123e4567-e89b-42d3-a456-426614174001.${parts[1]}.${parts[2]}`, secret, now), null);
   assert.equal(verifyOperatorSessionToken(`${parts[0]}.${now + 3601}.${parts[2]}`, secret, now), null);
   assert.equal(verifyOperatorSessionToken(token, "different-long-secret-value", now), null);
-  assert.equal(verifyOperatorSessionToken(token.slice(0, -1) + "0", secret, now), null);
+  const tampered = token.slice(0, -1) + (token.endsWith("0") ? "1" : "0");
+  assert.equal(verifyOperatorSessionToken(tampered, secret, now), null);
 });
 
 test("rejects expired, excessively long, malformed, or weakly configured sessions", () => {
