@@ -44,7 +44,14 @@ final class SecureTokenStore {
     }
 
     void clear() {
-        preferences.edit().clear().apply();
+        preferences.edit().clear().commit();
+        try {
+            KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+            keyStore.load(null);
+            if (keyStore.containsAlias(ALIAS)) keyStore.deleteEntry(ALIAS);
+        } catch (Exception ignored) {
+            // Credentials are cleared from preferences even if keystore cleanup fails.
+        }
     }
 
     private SecretKey getOrCreateKey() throws Exception {

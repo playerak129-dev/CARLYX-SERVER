@@ -30,6 +30,7 @@ export interface Mission {
   createdAt: string;
   updatedAt: string;
   version: number;
+  metadata?: Record<string, unknown>;
 }
 
 export interface MissionEvent {

@@ -9,7 +9,7 @@ export class MissionService {
     private readonly approvals: ApprovalRepository,
   ) {}
 
-  async create(goal: string): Promise<Mission> {
+  async create(goal: string, metadata: Record<string, unknown> = {}): Promise<Mission> {
     const normalizedGoal = goal.trim();
     if (normalizedGoal.length < 1 || normalizedGoal.length > 10000) {
       throw new Error('Mission goal must contain between 1 and 10000 characters.');
@@ -21,7 +21,7 @@ export class MissionService {
       toStatus: 'created', occurredAt: now, reason: 'Mission created', actorType: 'system',
     };
     return this.missions.createWithEvent({
-      id, goal: normalizedGoal, approvalRequired: true, createdAt: now, event,
+      id, goal: normalizedGoal, approvalRequired: true, createdAt: now, metadata, event,
     });
   }
 

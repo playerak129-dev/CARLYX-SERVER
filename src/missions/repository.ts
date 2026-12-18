@@ -10,6 +10,7 @@ export interface CreateMissionInput {
   goal: string;
   approvalRequired: boolean;
   createdAt: string;
+  metadata?: Record<string, unknown>;
 }
 
 export interface ChangeMissionStatusInput {

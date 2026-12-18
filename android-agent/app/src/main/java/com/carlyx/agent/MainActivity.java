@@ -2,6 +2,7 @@ package com.carlyx.agent;
 
 import android.app.Activity;
 import android.os.Build;
+import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +14,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.work.Constraints;
+import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.PeriodicWorkRequest;
+import androidx.work.WorkManager;
+
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -23,9 +30,11 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public final class MainActivity extends Activity {
     private static final String AGENT_VERSION = "0.1.0";
+    private static final long POLL_INTERVAL_MS = 15_000L;
     private static final long HEARTBEAT_INTERVAL_MS = 60_000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -37,6 +46,8 @@ public final class MainActivity extends Activity {
     private String deviceId;
     private volatile String serverBaseUrl;
     private Runnable heartbeatLoop;
+    private volatile long lastHeartbeatAt;
+    private volatile boolean activityForeground;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -44,16 +55,18 @@ public final class MainActivity extends Activity {
         tokenStore = new SecureTokenStore(this);
         buildInterface();
         android.content.SharedPreferences prefs = getSharedPreferences("agent_settings", MODE_PRIVATE);
-        serverInput.setText(prefs.getString("server_url", "https://carlyx-core.onrender.com"));
+        serverInput.setText(prefs.getString("server_url", "https://carlyx-prototype-web.onrender.com"));
         serverBaseUrl = serverInput.getText().toString();
         deviceId = prefs.getString("device_id", null);
         updateStatus("Agent prêt. Aucun appareil appairé.");
         try {
             if (tokenStore.read() != null && deviceId != null) {
                 updateStatus("Identifiants sécurisés présents. Connexion en attente.");
+                scheduleBackgroundHeartbeat();
             }
         } catch (Exception error) {
             tokenStore.clear();
+            WorkManager.getInstance(getApplicationContext()).cancelUniqueWork("carlyx-agent-heartbeat");
             updateStatus("Identifiants illisibles : appairage requis.");
         }
     }
@@ -120,6 +133,7 @@ public final class MainActivity extends Activity {
                     tokenStore.save(token);
                     deviceId = newId;
                     serverBaseUrl = base;
+                    scheduleBackgroundHeartbeat();
                     getSharedPreferences("agent_settings", MODE_PRIVATE).edit()
                             .putString("server_url", base)
                             .putString("device_id", newId)
@@ -128,6 +142,7 @@ public final class MainActivity extends Activity {
                         codeInput.setText("");
                         pairButton.setEnabled(true);
                         updateStatus("Appareil appairé. Identifiant : " + newId);
+                        startHeartbeatLoop();
                     });
                 } catch (Exception error) {
                     runOnUiThread(() -> {
@@ -148,6 +163,7 @@ public final class MainActivity extends Activity {
         root.addView(disconnectButton, matchWrap());
         disconnectButton.setOnClickListener(view -> {
             tokenStore.clear();
+            WorkManager.getInstance(getApplicationContext()).cancelUniqueWork("carlyx-agent-heartbeat");
             deviceId = null;
             getSharedPreferences("agent_settings", MODE_PRIVATE).edit().remove("device_id").apply();
             updateStatus("Identifiants locaux effacés. L'appareil reste à révoquer côté serveur.");
@@ -160,7 +176,7 @@ public final class MainActivity extends Activity {
         root.addView(statusView, matchWrap());
 
         TextView note = new TextView(this);
-        note.setText("L'agent envoie uniquement des signaux de présence. Il n'exécute pas de commandes et ne contrôle pas Virtual Master. Gardez l'application ouverte pour maintenir le heartbeat.");
+        note.setText("L'agent traite uniquement les diagnostics en lecture seule reçus du serveur. Il ne contrôle pas les autres applications ni Virtual Master. Gardez l'application ouverte pour maintenir la connexion et recevoir les commandes.");
         note.setTextColor(0xFFB8C7D1);
         note.setPadding(0, dp(12), 0, dp(12));
         root.addView(note, matchWrap());
@@ -172,11 +188,13 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityForeground = true;
         startHeartbeatLoop();
     }
 
     @Override
     protected void onPause() {
+        activityForeground = false;
         super.onPause();
         if (heartbeatLoop != null) handler.removeCallbacks(heartbeatLoop);
     }
@@ -187,18 +205,35 @@ public final class MainActivity extends Activity {
         if (isFinishing()) executor.shutdown();
     }
 
+    private void scheduleBackgroundHeartbeat() {
+        Constraints constraints = new Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build();
+        PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(
+                AgentHeartbeatWorker.class, 15, TimeUnit.MINUTES)
+                .setConstraints(constraints)
+                .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL,
+                        30, TimeUnit.SECONDS)
+                .build();
+        WorkManager.getInstance(getApplicationContext()).enqueueUniquePeriodicWork(
+                "carlyx-agent-heartbeat", ExistingPeriodicWorkPolicy.UPDATE, request);
+    }
+
     private void startHeartbeatLoop() {
         if (heartbeatLoop != null) handler.removeCallbacks(heartbeatLoop);
         heartbeatLoop = new Runnable() {
             @Override public void run() {
-                executor.execute(MainActivity.this::sendHeartbeat);
-                handler.postDelayed(this, HEARTBEAT_INTERVAL_MS);
+                executor.execute(() -> {
+                    if (System.currentTimeMillis() - lastHeartbeatAt >= HEARTBEAT_INTERVAL_MS) sendHeartbeat();
+                    pollCommands();
+                });
+                handler.postDelayed(this, POLL_INTERVAL_MS);
             }
         };
         try {
             if (tokenStore.read() != null && deviceId != null) {
-                executor.execute(this::sendHeartbeat);
-                handler.postDelayed(heartbeatLoop, HEARTBEAT_INTERVAL_MS);
+                executor.execute(() -> { sendHeartbeat(); pollCommands(); });
+                handler.postDelayed(heartbeatLoop, POLL_INTERVAL_MS);
             }
         } catch (Exception error) {
             tokenStore.clear();
@@ -214,15 +249,86 @@ public final class MainActivity extends Activity {
             JSONObject body = new JSONObject();
             body.put("agentVersion", AGENT_VERSION);
             JSONObject response = postJson(base + "/v1/agents/" + deviceId + "/heartbeat", body, token);
+            lastHeartbeatAt = System.currentTimeMillis();
             runOnUiThread(() -> updateStatus("Connecté · dernier heartbeat confirmé à " +
                     java.text.DateFormat.getTimeInstance().format(new java.util.Date())));
         } catch (Exception error) {
             if (error.getMessage() != null && error.getMessage().contains("HTTP 401")) {
                 tokenStore.clear();
+                WorkManager.getInstance(getApplicationContext()).cancelUniqueWork("carlyx-agent-heartbeat");
                 deviceId = null;
                 getSharedPreferences("agent_settings", MODE_PRIVATE).edit().remove("device_id").apply();
             }
             runOnUiThread(() -> updateStatus("Connexion non confirmée : " + safeMessage(error)));
+        }
+    }
+
+
+    private void pollCommands() {
+        try {
+            String token = tokenStore.read();
+            if (token == null || deviceId == null) return;
+            String base = normalizedBaseUrl(serverBaseUrl);
+            JSONObject response = getJson(base + "/v1/agents/" + deviceId + "/commands", token);
+            if (!response.has("command") || response.isNull("command")) return;
+            JSONObject command = response.getJSONObject("command");
+            String commandId = command.getString("id");
+            String type = command.getString("type");
+            JSONObject result = new JSONObject();
+            String status = "succeeded";
+            String errorCode = null;
+            if ("device_diagnostics".equals(type)) {
+                BatteryManager battery = (BatteryManager) getSystemService(BATTERY_SERVICE);
+                int batteryLevel = battery == null ? -1 : battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+                result.put("deviceModel", Build.MANUFACTURER + " " + Build.MODEL);
+                result.put("androidVersion", Build.VERSION.RELEASE);
+                result.put("agentVersion", AGENT_VERSION);
+                result.put("batteryPercent", batteryLevel);
+                result.put("appForeground", activityForeground);
+                result.put("executionMode", "read_only_diagnostics");
+            } else {
+                status = "failed";
+                errorCode = "unsupported_command";
+                result.put("message", "Command type is not allowlisted.");
+            }
+            JSONObject body = new JSONObject();
+            body.put("status", status);
+            body.put("result", result);
+            if (errorCode != null) body.put("errorCode", errorCode);
+            postJson(base + "/v1/agents/" + deviceId + "/commands/" + commandId + "/result", body, token);
+            runOnUiThread(() -> updateStatus("Commande reçue et traitée : " + type));
+        } catch (Exception error) {
+            if (error.getMessage() != null && error.getMessage().contains("HTTP 401")) {
+                tokenStore.clear();
+                WorkManager.getInstance(getApplicationContext()).cancelUniqueWork("carlyx-agent-heartbeat");
+                deviceId = null;
+                getSharedPreferences("agent_settings", MODE_PRIVATE).edit().remove("device_id").apply();
+            }
+            runOnUiThread(() -> updateStatus("File de commandes indisponible : " + safeMessage(error)));
+        }
+    }
+
+    private JSONObject getJson(String address, String bearer) throws Exception {
+        URL url = new URL(address);
+        if (!"https".equalsIgnoreCase(url.getProtocol())) throw new IllegalArgumentException("HTTPS obligatoire.");
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        try {
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(10_000);
+            connection.setReadTimeout(10_000);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Authorization", "Bearer " + bearer);
+            int status = connection.getResponseCode();
+            InputStream stream = status >= 200 && status < 300 ? connection.getInputStream() : connection.getErrorStream();
+            StringBuilder responseText = new StringBuilder();
+            if (stream != null) try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) responseText.append(line);
+            }
+            if (status < 200 || status >= 300) throw new java.io.IOException("HTTP " + status);
+            return new JSONObject(responseText.toString());
+        } finally {
+            connection.disconnect();
         }
     }
 
