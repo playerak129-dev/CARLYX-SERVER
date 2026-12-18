@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 
 const PAIRING_TTL_MS = 5 * 60_000;
 const DEVICE_TOKEN_BYTES = 32;
+const OPAQUE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 export interface PairingChallenge {
   id: string;
@@ -58,6 +59,7 @@ export class AgentService {
     metadata?: Record<string, unknown>;
   }): Promise<PairedDevice | null> {
     const code = boundedText(input.code, "code", 128);
+    if (!OPAQUE_TOKEN_PATTERN.test(code)) return null;
     const osVersion = boundedText(input.osVersion, "osVersion", 40);
     const agentVersion = boundedText(input.agentVersion, "agentVersion", 40);
     const metadata = input.metadata ?? {};
@@ -103,7 +105,7 @@ export class AgentService {
   }
 
   async authenticate(deviceToken: string): Promise<AgentIdentity | null> {
-    if (typeof deviceToken !== "string" || deviceToken.length < 32 || deviceToken.length > 128) return null;
+    if (typeof deviceToken !== "string" || !OPAQUE_TOKEN_PATTERN.test(deviceToken)) return null;
     const result = await this.pool.query<{ id: string; scopes: string[] }>(
       `SELECT id, scopes FROM agent_devices
        WHERE token_digest = $1 AND revoked_at IS NULL`,
