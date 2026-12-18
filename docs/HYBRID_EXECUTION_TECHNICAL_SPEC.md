@@ -144,7 +144,7 @@ Recovery:
 - Before real external browsing, evaluate whether the chosen host supports browser binaries, sandboxing, memory limits, egress controls, and persistent job execution. If not, keep the adapter disabled and use CI/local fixture tests only.
 - Browser automation tests must cover navigation, element interaction, download isolation, timeout, cancellation, blocked domain, redirect to private IP, malformed action, and worker crash.
 
-## 9. Android VM implementation constraints
+## 9. Phase 4A implementation status\n\n- Playwright `1.66.1` is pinned as a development dependency under Apache-2.0.\n- A disabled-by-default `BrowserAdapter` prototype exists behind the existing adapter interface.\n- Its initial command surface is limited to navigation, text visibility/read, and click; the server registers it disabled with no allowed origins.\n- Tests use a local HTTP fixture only. The adapter blocks cross-origin requests and redirects and uses bounded per-action timeouts and disposable browser/context instances.\n- Policy now validates browser commands and classifies click as approval-required.\n- CI installs Chromium and runs the existing typecheck/build/test pipeline.\n- This is a test adapter, not a production sandbox. It does not yet provide network-level egress filtering, DNS-rebinding defense, cancellation propagation, download handling, or a separate worker host. Keep it disabled for external browsing.\n\n## 10. Android VM implementation constraints
 
 - Do not select a cloud vendor until KVM exposure, Android image ABI, CPU/RAM/disk, graphics, egress, snapshot support, region, and total price are verified.
 - First proof of concept is a disposable Android 12 guest that boots, reports health, and can be reached over private ADB.
@@ -153,7 +153,7 @@ Recovery:
 - No real user accounts, purchases, public posting, or personal files in the initial VM proof of concept.
 - Do not use the user's physical phone as the production VM host.
 
-## 10. Data model additions to evaluate (do not migrate yet)
+## 11. Data model additions to evaluate (do not migrate yet)
 
 - execution_workers: worker identity, adapter, version, status, last_seen, revoked_at.
 - execution_leases: mission/action, worker, lease token digest, expiry, heartbeat, state.
