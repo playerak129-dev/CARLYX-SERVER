@@ -35,13 +35,13 @@ const plannerBaseUrl = process.env.PLANNER_API_BASE_URL;
 const plannerApiKey = process.env.PLANNER_API_KEY;
 const plannerModel = process.env.PLANNER_MODEL;
 if (plannerBaseUrl && plannerApiKey && plannerModel) {
-  plannerProviders.push(new OpenAICompatiblePlannerProvider({ baseUrl: plannerBaseUrl, apiKey: plannerApiKey, model: plannerModel }));
+  plannerProviders.push(new OpenAICompatiblePlannerProvider({ baseUrl: plannerBaseUrl, apiKey: plannerApiKey, model: plannerModel, providerId: process.env.PLANNER_PROVIDER_ID ?? "primary" }));
 }
 const plannerFallbackBaseUrl = process.env.PLANNER_FALLBACK_API_BASE_URL;
 const plannerFallbackApiKey = process.env.PLANNER_FALLBACK_API_KEY;
 const plannerFallbackModel = process.env.PLANNER_FALLBACK_MODEL;
 if (plannerFallbackBaseUrl && plannerFallbackApiKey && plannerFallbackModel) {
-  plannerProviders.push(new OpenAICompatiblePlannerProvider({ baseUrl: plannerFallbackBaseUrl, apiKey: plannerFallbackApiKey, model: plannerFallbackModel }));
+  plannerProviders.push(new OpenAICompatiblePlannerProvider({ baseUrl: plannerFallbackBaseUrl, apiKey: plannerFallbackApiKey, model: plannerFallbackModel, providerId: process.env.PLANNER_FALLBACK_PROVIDER_ID ?? "fallback" }));
 }
 const planner = plannerProviders.length
   ? new PlannerService(new FallbackPlannerProvider(plannerProviders))
