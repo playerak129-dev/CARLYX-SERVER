@@ -59,8 +59,7 @@ public final class AgentHeartbeatWorker extends Worker {
             connection.setRequestProperty("Accept", "application/json");
             connection.setRequestProperty("Authorization", "Bearer " + token);
 
-            byte[] body = new JSONObject().put("agentVersion", "0.1.0")
-                    .put("source", "workmanager").toString().getBytes(StandardCharsets.UTF_8);
+            byte[] body = new JSONObject().put("agentVersion", "0.1.0").toString().getBytes(StandardCharsets.UTF_8);
             connection.setFixedLengthStreamingMode(body.length);
             try (OutputStream output = connection.getOutputStream()) {
                 output.write(body);
