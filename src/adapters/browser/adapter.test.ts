@@ -86,7 +86,7 @@ test("browser adapter rejects malformed commands and selectors", async () => {
 test("browser adapter enforces a bounded timeout", async () => {
   const server = await fixture();
   try {
-    const adapter = new BrowserAdapter({ enabled: true, allowedOrigins: [server.origin], allowLocalhostForTests: true, timeoutMs: 15_000 });
+    const adapter = new BrowserAdapter({ enabled: true, allowedOrigins: [server.origin], allowLocalhostForTests: true, timeoutMs: 100 });
     const result = await adapter.execute(action("browser_read_text", { selector: "#does-not-exist" }));
     assert.equal(result.accepted, false);
     assert.match(result.reason, /timeout|waiting|visible/i);
