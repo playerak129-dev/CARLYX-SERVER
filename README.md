@@ -1,6 +1,6 @@
 # CARLYX CORE SERVER
 
-Provider-neutral mission orchestration backend for CARLYX AI VM.
+Provider-neutral mission orchestration backend for CARLYX AI VM.\n\n**Development priority:** complete and validate the Web application first. The Android APK and device-control integration are deferred until the Web experience is stable and its core workflows are verified.
 
 ## Stack
 - Node.js 20+
