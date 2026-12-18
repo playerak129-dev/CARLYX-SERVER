@@ -70,7 +70,9 @@ export class PostgresCommandLedger implements CommandLedger {
   }
 
   async recordResult(key: string, result: WorkerResult): Promise<boolean> {
-    // An "accepted" acknowledgement is not a terminal result. Do not close the ledger row.\n    if (result.status === "accepted") return false;\n    if (!/^[a-f0-9]{64}$/.test(key)) return false;
+    // An "accepted" acknowledgement is not a terminal result. Do not close the ledger row.
+    if (result.status === "accepted") return false;
+    if (!/^[a-f0-9]{64}$/.test(key)) return false;
     const updated = await this.pool.query(
       `UPDATE carlyx_worker_command_ledger
        SET result_payload=$2::jsonb, status=$3, completed_at=now()
