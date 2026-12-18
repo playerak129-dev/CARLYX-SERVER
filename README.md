@@ -44,6 +44,9 @@ GitHub Actions type-checks, builds, and runs unit tests on pushes and pull reque
 - `DATABASE_URL`: Neon PostgreSQL connection string; required for mission API.
 - `API_TOKEN`: long random bearer token; required for all /v1 API routes.
 - `DB_POOL_MAX`: optional integer from 1 to 20; defaults to 5.
+- `PLANNER_API_BASE_URL`, `PLANNER_API_KEY`, `PLANNER_MODEL`: primary OpenAI-compatible planning provider.
+- `PLANNER_FALLBACK_API_BASE_URL`, `PLANNER_FALLBACK_API_KEY`, `PLANNER_FALLBACK_MODEL`: optional secondary provider, tried automatically if the primary provider fails. Google Gemini AI Studio supports the OpenAI-compatible endpoint `https://generativelanguage.googleapis.com/v1beta/openai`; create a Gemini API key in Google AI Studio and store it only in the hosting provider's secret manager.
+- Provider fallback applies only to planning requests. It does not execute actions, bypass approval gates, or guarantee a free quota.
 - `HOST`, `PORT`, `LOG_LEVEL`: standard server settings.
 
 Never commit credentials. Configure production values through the hosting provider's secret manager.
