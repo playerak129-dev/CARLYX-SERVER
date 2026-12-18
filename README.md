@@ -66,3 +66,8 @@ See [API contract](docs/API_CONTRACT.md), [security model](docs/SECURITY_MODEL.m
 
 ## Explicit non-goals / current limitations
 The Web prototype now persists mission records in the Neon development branch. The single-operator access key is a temporary prototype gate, not multi-user authentication.\n\nThis is not yet a fully autonomous production agent. The engine contracts and runner are implemented, but a configured production planner provider, authenticated Android companion agent, real independent action verifier, mission-level budgets, distributed rate limiting, multi-user identity/ownership, credential rotation workflow, and deployment configuration remain outstanding. The current API token model is single-operator only. Virtual Master is not executable until its control channel is verified. No Android guest is controlled by this server today.
+
+
+## Open-source reuse strategy
+
+See [docs/OPEN_SOURCE_REUSE_AUDIT.md](docs/OPEN_SOURCE_REUSE_AUDIT.md) for the reviewed open-source components, license notes, and staged adoption plan. CARLYX retains ownership of mission permissions, approvals, checkpoints, verification, and audit controls.
