@@ -64,6 +64,8 @@ test("ledger reserves an idempotency key once and detects payload conflicts", as
   const first = await ledger.reserve(command);
   assert.equal(first.accepted, true);
   assert.deepEqual(await ledger.reserve(command), { accepted: false, reason: "already_reserved" });
+  const retry = { ...command, commandId: "123e4567-e89b-42d3-a456-426614174099", issuedAt: "2026-12-18T20:00:10.000Z", expiresAt: "2026-12-18T20:01:10.000Z" };
+  assert.deepEqual(await ledger.reserve(retry), { accepted: false, reason: "already_reserved" });
   const altered = { ...command, parameters: { url: "https://docs.example.test/other" } };
   assert.deepEqual(await ledger.reserve(altered), { accepted: false, reason: "idempotency_conflict" });
 });
