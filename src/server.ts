@@ -179,17 +179,16 @@ app.delete("/ui/session", async (request, reply) => {
   return { authenticated: false };
 });
 
-type OperatorDecisionBody = Omit<OperatorDecisionInput, "ledgerKey" | "actorId">;
+type OperatorDecisionBody = Omit<OperatorDecisionInput, "ledgerKey" | "actorId" | "decisionId" | "decidedAt">;
 app.post<{ Params: { ledgerKey: string }; Body: OperatorDecisionBody }>("/ui/worker-commands/:ledgerKey/reconciliation-decisions", {
   schema: {
     params: { type: "object", additionalProperties: false, required: ["ledgerKey"], properties: {
       ledgerKey: { type: "string", pattern: "^[a-f0-9]{64}$" },
     } },
     body: { type: "object", additionalProperties: false, required: [
-      "decisionId", "commandId", "workerId", "missionId", "actionDigest",
-      "resolution", "evidenceDigests", "rationale", "decidedAt",
+      "commandId", "workerId", "missionId", "actionDigest",
+      "resolution", "evidenceDigests", "rationale",
     ], properties: {
-      decisionId: { type: "string", format: "uuid" },
       commandId: { type: "string", format: "uuid" },
       workerId: { type: "string", format: "uuid" },
       missionId: { type: "string", format: "uuid" },
@@ -197,17 +196,18 @@ app.post<{ Params: { ledgerKey: string }; Body: OperatorDecisionBody }>("/ui/wor
       resolution: { type: "string", enum: ["confirm_not_executed", "confirm_completed", "confirm_failed", "escalate"] },
       evidenceDigests: { type: "array", maxItems: 12, items: { type: "string", pattern: "^sha256:[a-f0-9]{64}$" } },
       rationale: { type: "string", minLength: 8, maxLength: 1000 },
-      decidedAt: { type: "string", format: "date-time" },
     } },
   },
 }, async (request, reply) => {
   const actorId = getUiSessionOperatorId(request);
   if (!actorId) return reply.code(401).send({ error: "ui_session_required" });
   if (!operatorAudit) return reply.code(503).send({ error: "database_unavailable" });
+  const decisionId = randomUUID();
   const result = await operatorAudit.recordDecision({
     ...request.body, ledgerKey: request.params.ledgerKey, actorId,
+    decisionId, decidedAt: new Date().toISOString(),
   });
-  if (result.recorded) return reply.code(201).send({ recorded: true, decisionId: request.body.decisionId });
+  if (result.recorded) return reply.code(201).send({ recorded: true, decisionId });
   const status = result.reason === "ledger_row_missing" ? 404
     : result.reason === "candidate_not_reconcilable" || result.reason === "ledger_already_resolved" || result.reason === "decision_id_conflict" ? 409
       : 400;
