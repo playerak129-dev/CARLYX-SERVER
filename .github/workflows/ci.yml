@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, 'phase-2/**', 'feature/**']
+    branches: [main, 'phase-2/**', 'feature/**', 'phase-1/**']
   pull_request:
-    branches: [main, 'phase-2/**']
+    branches: [main, 'phase-2/**', 'feature/**', 'phase-1/**']
 
 permissions:
   contents: read
@@ -27,3 +27,22 @@ jobs:
         run: node --check web/app.js
       - name: Build and test
         run: npm test
+
+  brain:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/brain
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install brain package
+        run: python -m pip install -e ".[dev]"
+      - name: Run brain contract tests
+        env:
+          PYTHONPATH: src
+        run: pytest
