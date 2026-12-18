@@ -101,7 +101,7 @@ async function requestPlannerDraft(){
     const revise=$("planner-revise");if(revise)revise.addEventListener("click",requestPlannerDraft);
   }catch(error){
     $("planner-result-status").textContent="Indisponible";
-    body.textContent=error.status===503?"Le moteur de planification n'est pas configuré sur le serveur. Les brouillons restent disponibles.":error.status===401?"La session a expiré. Déverrouille CARLYX à nouveau.":"La planification a échoué. Aucun travail externe n'a été exécuté.";
+    body.textContent=error.status===503?"Le moteur de planification n'est pas configuré sur le serveur. Les brouillons restent disponibles.":error.status===401?"La session a expiré. Déverrouille CARLYX à nouveau.":(error.message||"La planification a échoué. Aucun travail externe n'a été exécuté.");
     if(error.status===401)showGate("Votre session a expiré.");
   }finally{button.disabled=false;button.textContent="Analyser et préparer le plan"}
 }
