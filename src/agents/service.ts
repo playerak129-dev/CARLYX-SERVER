@@ -156,6 +156,14 @@ export class AgentService {
          WHERE device_id = $1 AND status IN ('queued','claimed') AND expires_at <= NOW()`,
         [deviceId],
       );
+      // Recover commands abandoned by a process/app interruption. Diagnostics are
+      // read-only and bounded; a 60-second lease avoids immediate duplicate claims.
+      await client.query(
+        `UPDATE agent_commands SET status = 'queued', claimed_at = NULL
+         WHERE device_id = $1 AND status = 'claimed'
+           AND expires_at > NOW() AND claimed_at < NOW() - INTERVAL '60 seconds'`,
+        [deviceId],
+      );
       const result = await client.query<{ id: string; command_type: string; payload: Record<string, never>; expires_at: Date }>(
         `SELECT id, command_type, payload, expires_at
          FROM agent_commands
