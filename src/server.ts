@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { readFile } from "node:fs/promises";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import Fastify from "fastify";
 import { createDatabasePool } from "./db/pool.js";
@@ -17,6 +17,9 @@ import { PlannerService } from "./planner/service.js";
 import { resolveApprovalExpiry } from "./security/approval-expiry.js";
 import { AgentService } from "./agents/service.js";
 import { usesDeviceCredentialRoute } from "./security/agent-route-auth.js";
+import { createOperatorSessionToken, isOperatorId, verifyOperatorSessionToken } from "./security/operator-session.js";
+import { PostgresOperatorAuditStore } from "./workers/postgres-operator-audit.js";
+import type { OperatorDecisionInput } from "./workers/operator-reconciliation.js";
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? "info" },
@@ -28,6 +31,7 @@ const pool = databaseUrl ? createDatabasePool(databaseUrl) : null;
 const repository = pool ? new PostgresMissionRepository(pool) : null;
 const missions = repository ? new MissionService(repository, repository) : null;
 const agents = pool ? new AgentService(pool) : null;
+const operatorAudit = pool ? new PostgresOperatorAuditStore(pool) : null;
 const apiToken = process.env.API_TOKEN;
 const adapters = new AdapterRegistry();
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
@@ -58,21 +62,17 @@ function constantTimeStringEqual(left: string | undefined, right: string | undef
   const b = Buffer.from(right);
   return a.length === b.length && timingSafeEqual(a, b);
 }
-function uiSignature(expiresAt: string): string {
-  return createHmac("sha256", prototypeAccessKey ?? "disabled").update(`carlyx-ui:${expiresAt}`).digest("hex");
+const configuredOperatorId = isOperatorId(process.env.OPERATOR_ID) ? process.env.OPERATOR_ID : null;
+function getUiSessionOperatorId(request: { headers: { cookie?: string } }): string | null {
+  if (!prototypeAccessKey || !configuredOperatorId) return null;
+  const cookie = request.headers.cookie?.split(";").map(part => part.trim()).find(part => part.startsWith("carlyx_session="));
+  if (!cookie) return null;
+  const value = cookie.slice("carlyx_session=".length);
+  const verifiedId = verifyOperatorSessionToken(value, prototypeAccessKey, Math.floor(Date.now() / 1000), uiSessionSeconds);
+  return verifiedId === configuredOperatorId ? verifiedId : null;
 }
 function hasUiSession(request: { headers: { cookie?: string } }): boolean {
-  if (!prototypeAccessKey) return false;
-  const cookie = request.headers.cookie?.split(";").map(part => part.trim()).find(part => part.startsWith("carlyx_session="));
-  if (!cookie) return false;
-  const value = cookie.slice("carlyx_session=".length);
-  const separator = value.indexOf(".");
-  if (separator < 1) return false;
-  const expiresAt = value.slice(0, separator);
-  const signature = value.slice(separator + 1);
-  const expiry = Number(expiresAt);
-  if (!Number.isSafeInteger(expiry) || expiry <= Math.floor(Date.now() / 1000) || expiry > Math.floor(Date.now() / 1000) + uiSessionSeconds + 60) return false;
-  return constantTimeStringEqual(signature, uiSignature(expiresAt));
+  return getUiSessionOperatorId(request) !== null;
 }
 function sameOrigin(request: { method: string; headers: { origin?: string; host?: string } }): boolean {
   const origin = request.headers.origin;
@@ -145,7 +145,7 @@ app.addHook("preHandler", async (request, reply) => {
   }
 });
 
-app.get("/ui/session", async request => ({ authenticated: hasUiSession(request) }));
+app.get("/ui/session", async request => ({ authenticated: hasUiSession(request), operatorId: getUiSessionOperatorId(request) }));
 app.post<{ Body: { accessKey: string } }>("/ui/session", {
   schema: { body: { type: "object", additionalProperties: false, required: ["accessKey"], properties: {
     accessKey: { type: "string", minLength: 24, maxLength: 256 },
@@ -161,14 +161,15 @@ app.post<{ Body: { accessKey: string } }>("/ui/session", {
   else if (bucket.count >= 10) return reply.code(429).header("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000))).send({ error: "login_rate_limited" });
   else bucket.count += 1;
   if (!prototypeAccessKey) return reply.code(503).send({ error: "prototype_access_not_configured" });
+  if (!configuredOperatorId) return reply.code(503).send({ error: "operator_identity_not_configured" });
   if (!constantTimeStringEqual(request.body.accessKey, prototypeAccessKey)) {
     return reply.code(401).send({ error: "invalid_access_key" });
   }
-  const expiresAt = String(Math.floor(Date.now() / 1000) + uiSessionSeconds);
-  const value = `${expiresAt}.${uiSignature(expiresAt)}`;
+  const expiresAt = Math.floor(Date.now() / 1000) + uiSessionSeconds;
+  const value = createOperatorSessionToken(configuredOperatorId, expiresAt, prototypeAccessKey);
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
   reply.header("Set-Cookie", `carlyx_session=${value}; Path=/; HttpOnly${secure}; SameSite=Strict; Max-Age=${uiSessionSeconds}`);
-  return { authenticated: true, expiresAt: new Date(Number(expiresAt) * 1000).toISOString() };
+  return { authenticated: true, operatorId: configuredOperatorId, expiresAt: new Date(expiresAt * 1000).toISOString() };
 });
 app.delete("/ui/session", async (request, reply) => {
   if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_rejected" });
@@ -176,6 +177,41 @@ app.delete("/ui/session", async (request, reply) => {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
   reply.header("Set-Cookie", `carlyx_session=; Path=/; HttpOnly${secure}; SameSite=Strict; Max-Age=0`);
   return { authenticated: false };
+});
+
+type OperatorDecisionBody = Omit<OperatorDecisionInput, "ledgerKey" | "actorId">;
+app.post<{ Params: { ledgerKey: string }; Body: OperatorDecisionBody }>("/ui/worker-commands/:ledgerKey/reconciliation-decisions", {
+  schema: {
+    params: { type: "object", additionalProperties: false, required: ["ledgerKey"], properties: {
+      ledgerKey: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    } },
+    body: { type: "object", additionalProperties: false, required: [
+      "decisionId", "commandId", "workerId", "missionId", "actionDigest",
+      "resolution", "evidenceDigests", "rationale", "decidedAt",
+    ], properties: {
+      decisionId: { type: "string", format: "uuid" },
+      commandId: { type: "string", format: "uuid" },
+      workerId: { type: "string", format: "uuid" },
+      missionId: { type: "string", format: "uuid" },
+      actionDigest: { type: "string", pattern: "^sha256:[a-f0-9]{64}$" },
+      resolution: { type: "string", enum: ["confirm_not_executed", "confirm_completed", "confirm_failed", "escalate"] },
+      evidenceDigests: { type: "array", maxItems: 12, items: { type: "string", pattern: "^sha256:[a-f0-9]{64}$" } },
+      rationale: { type: "string", minLength: 8, maxLength: 1000 },
+      decidedAt: { type: "string", format: "date-time" },
+    } },
+  },
+}, async (request, reply) => {
+  const actorId = getUiSessionOperatorId(request);
+  if (!actorId) return reply.code(401).send({ error: "ui_session_required" });
+  if (!operatorAudit) return reply.code(503).send({ error: "database_unavailable" });
+  const result = await operatorAudit.recordDecision({
+    ...request.body, ledgerKey: request.params.ledgerKey, actorId,
+  });
+  if (result.recorded) return reply.code(201).send({ recorded: true, decisionId: request.body.decisionId });
+  const status = result.reason === "ledger_row_missing" ? 404
+    : result.reason === "candidate_not_reconcilable" || result.reason === "ledger_already_resolved" || result.reason === "decision_id_conflict" ? 409
+      : 400;
+  return reply.code(status).send({ error: result.reason });
 });
 app.post<{ Body: { deviceLabel: string } }>("/ui/agents/pairing-challenges", {
   schema: { body: { type: "object", additionalProperties: false, required: ["deviceLabel"], properties: {
