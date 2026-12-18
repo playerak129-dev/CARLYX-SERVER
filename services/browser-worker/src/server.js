@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import Fastify from "fastify";
 import { chromium } from "playwright";
 import { assertSafeBrowserUrl, validateBrowserCommand } from "./policy.js";
@@ -6,7 +6,7 @@ import { assertSafeBrowserUrl, validateBrowserCommand } from "./policy.js";
 const workerId = process.env.WORKER_ID;
 const token = process.env.WORKER_SHARED_TOKEN;
 const allowedHosts = (process.env.ALLOWED_HOSTS ?? "").split(",").map(x => x.trim()).filter(Boolean);
-if (!workerId || !token || Buffer.byteLength(token) < 32 || allowedHosts.length === 0) {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\nif (!workerId || !UUID.test(workerId) || !token || Buffer.byteLength(token) < 32 || allowedHosts.length === 0) {
   throw new Error("worker_configuration_incomplete");
 }
 
