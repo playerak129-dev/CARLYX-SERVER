@@ -46,6 +46,10 @@ test("browser adapter navigates only to the local allowlisted fixture", async ()
     assert.equal((await adapter.status()).availability, "ready");
     const result = await adapter.execute(action("browser_navigate", { url: server.origin }));
     assert.equal(result.accepted, true, result.reason);
+    const read = await adapter.execute(action("browser_read_text", { url: server.origin, selector: "#heading" }));
+    assert.equal(read.accepted, true, read.reason);
+    const click = await adapter.execute(action("browser_click", { url: server.origin, selector: "#advance" }));
+    assert.equal(click.accepted, true, click.reason);
   } finally { await server.close(); }
 });
 
