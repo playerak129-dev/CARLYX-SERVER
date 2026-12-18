@@ -23,6 +23,8 @@ jobs:
         run: npm install
       - name: Type-check
         run: npm run typecheck
+      - name: Check browser JavaScript syntax
+        run: node --check web/app.js
       - name: Build and test
         run: npm test
 
