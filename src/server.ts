@@ -12,6 +12,7 @@ import type { MissionStatus } from "./missions/types.js";
 import { AdapterRegistry } from "./adapters/registry.js";
 import { VirtualMasterAdapter } from "./adapters/virtual-master/adapter.js";
 import { OpenAICompatiblePlannerProvider } from "./planner/openai-compatible-provider.js";
+import { FallbackPlannerProvider } from "./planner/fallback-provider.js";
 import { PlannerService } from "./planner/service.js";
 import { resolveApprovalExpiry } from "./security/approval-expiry.js";
 import { AgentService } from "./agents/service.js";
@@ -29,11 +30,21 @@ const agents = pool ? new AgentService(pool) : null;
 const apiToken = process.env.API_TOKEN;
 const adapters = new AdapterRegistry();
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+const plannerProviders = [];
 const plannerBaseUrl = process.env.PLANNER_API_BASE_URL;
 const plannerApiKey = process.env.PLANNER_API_KEY;
 const plannerModel = process.env.PLANNER_MODEL;
-const planner = plannerBaseUrl && plannerApiKey && plannerModel
-  ? new PlannerService(new OpenAICompatiblePlannerProvider({ baseUrl: plannerBaseUrl, apiKey: plannerApiKey, model: plannerModel }))
+if (plannerBaseUrl && plannerApiKey && plannerModel) {
+  plannerProviders.push(new OpenAICompatiblePlannerProvider({ baseUrl: plannerBaseUrl, apiKey: plannerApiKey, model: plannerModel }));
+}
+const plannerFallbackBaseUrl = process.env.PLANNER_FALLBACK_API_BASE_URL;
+const plannerFallbackApiKey = process.env.PLANNER_FALLBACK_API_KEY;
+const plannerFallbackModel = process.env.PLANNER_FALLBACK_MODEL;
+if (plannerFallbackBaseUrl && plannerFallbackApiKey && plannerFallbackModel) {
+  plannerProviders.push(new OpenAICompatiblePlannerProvider({ baseUrl: plannerFallbackBaseUrl, apiKey: plannerFallbackApiKey, model: plannerFallbackModel }));
+}
+const planner = plannerProviders.length
+  ? new PlannerService(new FallbackPlannerProvider(plannerProviders))
   : null;
 adapters.register(new VirtualMasterAdapter());
 
