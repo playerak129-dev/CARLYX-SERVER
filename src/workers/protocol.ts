@@ -58,7 +58,7 @@ export function validateWorkerCommand(input: unknown, now = Date.now()): WorkerC
   }
   if (typeof x.actionDigest !== "string" || !SHA256.test(x.actionDigest)) throw new Error("worker_command_invalid_digest");
   if (!boundedString(x.idempotencyKey, 200) || !boundedString(x.command, 80)) throw new Error("worker_command_invalid_fields");
-  if (!isRecord(x.parameters)) throw new Error("worker_command_invalid_parameters");
+  if (!isRecord(x.parameters) || !validateJsonValue(x.parameters)) throw new Error("worker_command_invalid_parameters");
   if (!validIso(x.issuedAt) || !validIso(x.expiresAt)) throw new Error("worker_command_invalid_timestamps");
   const issuedAt = Date.parse(x.issuedAt);
   const expiresAt = Date.parse(x.expiresAt);
@@ -90,7 +90,7 @@ export function validateWorkerResult(input: unknown, expected: Pick<WorkerComman
     throw new Error("worker_result_invalid_duration");
   }
   if (x.evidence !== undefined) {
-    if (!isRecord(x.evidence) || !["url", "sha256", "text"].includes(String(x.evidence.kind)) || !boundedString(x.evidence.value, 2048)) {
+    if (!isRecord(x.evidence) || !["url", "sha256", "text"].includes(String(x.evidence.kind)) || !boundedString(x.evidence.value, x.evidence.kind === "text" ? 4096 : 2048)) {
       throw new Error("worker_result_invalid_evidence");
     }
     if (x.evidence.kind === "sha256" && !SHA256.test(x.evidence.value as string)) throw new Error("worker_result_invalid_evidence");
