@@ -46,7 +46,26 @@ function validIso(value: unknown): value is string {
   return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
 }
 function byteLength(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value), "utf8");
+  try {
+    const encoded = JSON.stringify(value);
+    if (typeof encoded !== "string") throw new Error();
+    return Buffer.byteLength(encoded, "utf8");
+  } catch {
+    throw new Error("worker_payload_not_json_serializable");
+  }
+}
+function validateJsonValue(value: unknown, depth = 0, budget = { nodes: 0 }): boolean {
+  budget.nodes += 1;
+  if (budget.nodes > 512 || depth > 8) return false;
+  if (value === null || typeof value === "boolean") return true;
+  if (typeof value === "string") return value.length <= 4096;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) return value.length <= 100 && value.every(item => validateJsonValue(item, depth + 1, budget));
+  if (!isRecord(value) || Object.getPrototypeOf(value) !== Object.prototype) return false;
+  const entries = Object.entries(value);
+  return entries.length <= 100 && entries.every(([key, item]) =>
+    key.length > 0 && key.length <= 100 && !["__proto__", "prototype", "constructor"].includes(key) &&
+    validateJsonValue(item, depth + 1, budget));
 }
 
 export function validateWorkerCommand(input: unknown, now = Date.now()): WorkerCommand {
