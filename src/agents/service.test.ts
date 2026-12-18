@@ -85,3 +85,27 @@ test("invalid metadata is rejected before a database connection is opened", asyn
     /osVersion must be a non-empty string/,
   );
 });
+
+test("pairing rejects non-canonical pairing codes before opening a database connection", async () => {
+  let connections = 0;
+  const pool = {
+    async query() { return { rows: [], rowCount: 0 }; },
+    async connect() { connections += 1; throw new Error("unexpected connection"); },
+  } as unknown as Pool;
+  const service = new AgentService(pool);
+  const paired = await service.pair({
+    code: "not-a-generated-code", platform: "android", osVersion: "13", agentVersion: "0.1.0",
+  });
+  assert.equal(paired, null);
+  assert.equal(connections, 0);
+});
+
+test("authentication rejects non-canonical device tokens before querying storage", async () => {
+  let queries = 0;
+  const pool = {
+    async query() { queries += 1; return { rows: [], rowCount: 0 }; },
+  } as unknown as Pool;
+  const service = new AgentService(pool);
+  assert.equal(await service.authenticate("short-token"), null);
+  assert.equal(queries, 0);
+});
