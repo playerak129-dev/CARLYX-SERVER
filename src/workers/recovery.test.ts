@@ -19,7 +19,7 @@ test("requires reconciliation for stale or accepted commands without results", (
   }, now), { decision: "reconcile", reason: "accepted_without_result" });
 });
 
-test("accepts only internally consistent terminal records", () => {
+test("reconciles accepted acknowledgements instead of treating them as terminal", () => {\n  assert.deepEqual(evaluateLedgerRecovery({\n    status: "accepted", createdAt: new Date(now - 5_000).toISOString(),\n    completedAt: new Date(now - 1_000).toISOString(), hasResult: true,\n  }, now), { decision: "reconcile", reason: "accepted_pending_completion" });\n});\n\ntest("accepts only internally consistent terminal records", () => {
   assert.deepEqual(evaluateLedgerRecovery({
     status: "completed", createdAt: new Date(now - 10_000).toISOString(),
     completedAt: new Date(now - 1_000).toISOString(), hasResult: true,
