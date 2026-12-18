@@ -9,7 +9,7 @@ export interface RecoveryRecord {
 
 export type RecoveryDecision =
   | { decision: "wait"; reason: "within_lease" }
-  | { decision: "reconcile"; reason: "stale_without_result" | "accepted_without_result" }
+  | { decision: "reconcile"; reason: "stale_without_result" | "accepted_without_result" | "accepted_pending_completion" }
   | { decision: "terminal"; outcome: "completed" | "failed" | "needs_user" }
   | { decision: "invalid"; reason: "invalid_timestamp" | "inconsistent_record" };
 
@@ -37,12 +37,16 @@ export function evaluateLedgerRecovery(
     return { decision: "terminal", outcome: record.status };
   }
 
-  if (record.hasResult || record.completedAt) {
-    return { decision: "invalid", reason: "inconsistent_record" };
+  if (record.status === "accepted") {
+    return record.hasResult && record.completedAt
+      ? { decision: "reconcile", reason: "accepted_pending_completion" }
+      : record.hasResult || record.completedAt
+        ? { decision: "invalid", reason: "inconsistent_record" }
+        : { decision: "reconcile", reason: "accepted_without_result" };
   }
 
-  if (record.status === "accepted") {
-    return { decision: "reconcile", reason: "accepted_without_result" };
+  if (record.hasResult || record.completedAt) {
+    return { decision: "invalid", reason: "inconsistent_record" };
   }
 
   return nowMs - createdAt <= leaseMs
