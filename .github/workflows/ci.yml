@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, 'phase-2/**', 'feature/**', 'phase-1/**']
+    branches: [main, 'phase-2/**', 'phase-3/**', 'feature/**', 'phase-1/**']
   pull_request:
-    branches: [main, 'phase-2/**', 'feature/**', 'phase-1/**']
+    branches: [main, 'phase-2/**', 'phase-3/**', 'feature/**', 'phase-1/**']
 
 permissions:
   contents: read
@@ -46,3 +46,24 @@ jobs:
         env:
           PYTHONPATH: src
         run: pytest
+
+  browser-worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/browser-worker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install browser worker dependencies
+        run: npm install
+      - name: Check worker JavaScript syntax
+        run: |
+          node --check src/policy.js
+          node --check src/server.js
+      - name: Run browser worker policy tests
+        run: npm test
