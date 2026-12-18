@@ -91,7 +91,7 @@ test("PostgreSQL audit schema enforces transactions, locking, and append-only be
     /operator_audit_is_append_only/,
   );
   await assert.rejects(
-    () => pool.query("TRUNCATE carlyx_operator_reconciliation_audit"),
+    () => pool.query("TRUNCATE carlyx_operator_reconciliation_audit, carlyx_operator_reconciliation_evidence"),
     /operator_audit_is_append_only/,
   );
 
