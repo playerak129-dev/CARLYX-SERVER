@@ -4,7 +4,7 @@ import ipaddr from "ipaddr.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
-const MAX_TEXT_BYTES = 8192;
+const MAX_TEXT_BYTES = 4096;
 
 export function hostAllowed(hostname, allowedHosts) {
   const host = hostname.toLowerCase().replace(/\\.$/, "");
