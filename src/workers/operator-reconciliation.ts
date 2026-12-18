@@ -46,6 +46,7 @@ export function validateOperatorDecision(
     actionDigest: string;
     decision: RecoveryDecision;
   },
+  nowMs = Date.now(),
 ): OperatorDecisionValidation {
   if (
     !UUID.test(input.decisionId) || !UUID.test(input.commandId) ||
@@ -62,7 +63,8 @@ export function validateOperatorDecision(
   if (!RESOLUTIONS.has(input.resolution)) {
     return { valid: false, reason: "invalid_resolution" };
   }
-  if (candidate.decision.decision === "invalid" || candidate.decision.decision === "terminal") {
+  // Human reconciliation is permitted only after the recovery policy requests it.
+  if (candidate.decision.decision !== "reconcile") {
     return { valid: false, reason: "resolution_not_allowed" };
   }
   if (!Array.isArray(input.evidenceDigests) || input.evidenceDigests.length > 12 ||
@@ -78,7 +80,8 @@ export function validateOperatorDecision(
     return { valid: false, reason: "invalid_rationale" };
   }
   const decidedAt = Date.parse(input.decidedAt);
-  if (!Number.isFinite(decidedAt) || Math.abs(Date.now() - decidedAt) > 5 * 60_000) {
+  if (!Number.isSafeInteger(nowMs) || !Number.isFinite(decidedAt) ||
+      Math.abs(nowMs - decidedAt) > 5 * 60_000) {
     return { valid: false, reason: "invalid_timestamp" };
   }
   return { valid: true };
