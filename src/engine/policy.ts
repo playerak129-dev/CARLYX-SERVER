@@ -11,7 +11,12 @@ function validParameters(action: PlannedAction): boolean {
   if (action.command === "read_text") return keys === "resourceId" && typeof p.resourceId === "string" && p.resourceId.length > 0 && p.resourceId.length <= 256;
   if (action.command === "open_app") return keys === "packageName" && typeof p.packageName === "string" && /^[A-Za-z0-9_.]{3,255}$/.test(p.packageName);
   if (action.command === "browser_read_text" || action.command === "browser_click") {
-    return keys === "selector" && typeof p.selector === "string" && p.selector.trim().length > 0 && p.selector.length <= 500;
+    if (keys !== "selector,url" || typeof p.selector !== "string" || p.selector.trim().length === 0 || p.selector.length > 500 || typeof p.url !== "string" || p.url.length > 2048) return false;
+    try {
+      const url = new URL(p.url);
+      const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+      return (url.protocol === "https:" || (url.protocol === "http:" && local)) && !url.username && !url.password;
+    } catch { return false; }
   }
   if (action.command === "browser_navigate") {
     if (keys !== "url" || typeof p.url !== "string" || p.url.length > 2048) return false;
