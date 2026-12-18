@@ -10,7 +10,7 @@ import { MissionService } from "./missions/service.js";
 import { MISSION_STATUSES } from "./missions/types.js";
 import type { MissionStatus } from "./missions/types.js";
 import { AdapterRegistry } from "./adapters/registry.js";
-import { VirtualMasterAdapter } from "./adapters/virtual-master/adapter.js";
+import { VirtualMasterAdapter } from "./adapters/virtual-master/adapter.js";\nimport { BrowserAdapter } from "./adapters/browser/adapter.js";
 import { OpenAICompatiblePlannerProvider } from "./planner/openai-compatible-provider.js";
 import { FallbackPlannerProvider } from "./planner/fallback-provider.js";
 import { PlannerService } from "./planner/service.js";
@@ -46,7 +46,7 @@ if (plannerFallbackBaseUrl && plannerFallbackApiKey && plannerFallbackModel) {
 const planner = plannerProviders.length
   ? new PlannerService(new FallbackPlannerProvider(plannerProviders))
   : null;
-adapters.register(new VirtualMasterAdapter());
+adapters.register(new VirtualMasterAdapter());\nadapters.register(new BrowserAdapter({ enabled: false, allowedOrigins: [] }));
 
 const prototypeAccessKey = process.env.PROTOTYPE_ACCESS_KEY;
 const uiSessionSeconds = 8 * 60 * 60;
