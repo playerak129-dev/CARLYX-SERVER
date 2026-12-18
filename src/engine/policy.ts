@@ -1,4 +1,5 @@
 import type { PlannedAction } from "./contracts.js";
+
 const SAFE_READ_COMMANDS = new Set(["inspect_status", "list_items", "read_text", "capture_screenshot", "browser_navigate", "browser_read_text"]);
 const REVERSIBLE_COMMANDS = new Set(["open_app", "navigate", "create_local_draft", "browser_click"]);
 export type PolicyDecision = { allowed: true; requiresApproval: boolean } | { allowed: false; reason: string };
@@ -9,7 +10,18 @@ function validParameters(action: PlannedAction): boolean {
   if (["inspect_status", "list_items", "capture_screenshot"].includes(action.command)) return keys === "";
   if (action.command === "read_text") return keys === "resourceId" && typeof p.resourceId === "string" && p.resourceId.length > 0 && p.resourceId.length <= 256;
   if (action.command === "open_app") return keys === "packageName" && typeof p.packageName === "string" && /^[A-Za-z0-9_.]{3,255}$/.test(p.packageName);
-  if (action.command === "browser_read_text" || action.command === "browser_click") return keys === "selector" && typeof p.selector === "string" && p.selector.trim().length > 0 && p.selector.length <= 500;\n  if (action.command === "browser_navigate") {\n    if (keys !== "url" || typeof p.url !== "string" || p.url.length > 2048) return false;\n    try { const url = new URL(p.url); const local = url.hostname === "localhost" || url.hostname === "127.0.0.1"; return (url.protocol === "https:" || (url.protocol === "http:" && local)) && !url.username && !url.password; } catch { return false; }\n  }\n  if (action.command === "navigate") {
+  if (action.command === "browser_read_text" || action.command === "browser_click") {
+    return keys === "selector" && typeof p.selector === "string" && p.selector.trim().length > 0 && p.selector.length <= 500;
+  }
+  if (action.command === "browser_navigate") {
+    if (keys !== "url" || typeof p.url !== "string" || p.url.length > 2048) return false;
+    try {
+      const url = new URL(p.url);
+      const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+      return (url.protocol === "https:" || (url.protocol === "http:" && local)) && !url.username && !url.password;
+    } catch { return false; }
+  }
+  if (action.command === "navigate") {
     if (keys !== "url" || typeof p.url !== "string" || p.url.length > 2048) return false;
     try { const url = new URL(p.url); return url.protocol === "https:" && !url.username && !url.password; } catch { return false; }
   }
