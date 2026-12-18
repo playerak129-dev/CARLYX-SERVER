@@ -111,6 +111,8 @@ export class BrowserAdapter implements EnvironmentAdapter {
       return;
     }
     if (action.command === "browser_read_text") {
+      const targetUrl = validateTarget(action.parameters.url, this.allowedOrigins);
+      await page.goto(targetUrl.toString(), { waitUntil: "domcontentloaded", timeout: this.timeoutMs });
       const selector = validateSelector(action.parameters.selector);
       const target = page.locator(selector);
       await target.first().waitFor({ state: "visible", timeout: this.timeoutMs });
@@ -118,6 +120,8 @@ export class BrowserAdapter implements EnvironmentAdapter {
       return;
     }
     if (action.command === "browser_click") {
+      const targetUrl = validateTarget(action.parameters.url, this.allowedOrigins);
+      await page.goto(targetUrl.toString(), { waitUntil: "domcontentloaded", timeout: this.timeoutMs });
       const selector = validateSelector(action.parameters.selector);
       const target = page.locator(selector);
       await target.first().waitFor({ state: "visible", timeout: this.timeoutMs });
