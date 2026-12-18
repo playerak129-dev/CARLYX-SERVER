@@ -23,6 +23,7 @@
     "typescript": "^5.7.3"
   },
   "devDependencies": {
-    "tsx": "^4.19.3"
+    "tsx": "^4.19.3",
+    "playwright": "1.66.1"
   }
 }
