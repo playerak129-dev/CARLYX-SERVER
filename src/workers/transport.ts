@@ -18,10 +18,10 @@ const MAX_RESPONSE_BYTES = 8_192;
 function validateEndpoint(raw: string, allowedHosts: readonly string[]): URL | null {
   try {
     const url = new URL(raw);
-    const host = url.hostname.toLowerCase().replace(/\\.$/, "");
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
     const hostsValid = Array.isArray(allowedHosts) && allowedHosts.length > 0 &&
       allowedHosts.every(item => typeof item === "string" && /^[a-z0-9.-]+$/i.test(item) && !item.includes(".."));
-    if (!hostsValid || !allowedHosts.some(item => item.toLowerCase().replace(/\\.$/, "") === host) ||
+    if (!hostsValid || !allowedHosts.some(item => item.toLowerCase().replace(/\.$/, "") === host) ||
         url.protocol !== "https:" || url.username || url.password || url.search || url.hash ||
         url.pathname !== "/internal/execute" || url.port && url.port !== "443") return null;
     return url;
