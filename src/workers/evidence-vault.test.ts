@@ -27,5 +27,5 @@ test("rejects unsafe source URLs, invalid timestamps and NUL content", () => {
     assert.deepEqual(prepareEvidenceBatch(ledgerKey, actorId, [{ content: "x", capturedAt, sourceUrl }]), { valid: false, reason: "invalid_source_url" });
   }
   assert.deepEqual(prepareEvidenceBatch(ledgerKey, actorId, [{ content: "x", capturedAt: "bad" }]), { valid: false, reason: "invalid_timestamp" });
-  assert.deepEqual(prepareEvidenceBatch(ledgerKey, actorId, [{ content: "x\\u0000y", capturedAt }]), { valid: false, reason: "invalid_content" });
+  assert.deepEqual(prepareEvidenceBatch(ledgerKey, actorId, [{ content: "x" + String.fromCharCode(0) + "y", capturedAt }]), { valid: false, reason: "invalid_content" });
 });
