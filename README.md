@@ -52,6 +52,7 @@ GitHub Actions runs the configured backend, browser-script, and Android build ch
 - `DATABASE_URL`: Neon PostgreSQL connection string for the development database.
 - `API_TOKEN`: long random secret for operator `/v1/*` API routes.
 - `PROTOTYPE_ACCESS_KEY`: long random secret for the Web prototype login.
+- `OPERATOR_ID`: stable UUID for the single configured Web operator; required for signed operator identity and reconciliation audit writes.
 - `DB_POOL_MAX`: optional pool size from 1 to 20 (default 5).
 - `PLANNER_API_BASE_URL`, `PLANNER_API_KEY`, `PLANNER_MODEL`: optional primary OpenAI-compatible planning provider.
 - `PLANNER_FALLBACK_API_BASE_URL`, `PLANNER_FALLBACK_API_KEY`, `PLANNER_FALLBACK_MODEL`: optional secondary planning provider.
@@ -61,7 +62,8 @@ The browser does not receive server API tokens or model keys. Provider quotas an
 ## Authentication boundaries
 
 - Operator API routes use `API_TOKEN`.
-- The Web dashboard uses a signed HttpOnly browser session.
+- The Web dashboard uses a signed HttpOnly browser session bound to the server-configured `OPERATOR_ID`.
+- The reconciliation audit endpoint derives its actor ID from that verified session; clients cannot submit an actor ID, decision ID, or decision timestamp.
 - Android pairing uses a one-time code.
 - Paired Android devices use their own revocable device token and scoped endpoints.
 
@@ -69,7 +71,7 @@ See [API contract](docs/API_CONTRACT.md) and [Android gateway](docs/ANDROID_AGEN
 
 ## Current limitations
 
-This is not yet a fully autonomous production agent. Multi-user identity and resource ownership, distributed rate limiting, mission-level budgets, durable worker leases, production credential rotation, and complete independent verification integrations remain outstanding. The Android companion's live pairing and diagnostics round-trip still require device testing. The current Android agent does not launch other apps, inject input, access personal files, execute shell commands, or control Virtual Master.
+This is not yet a fully autonomous production agent. The Web operator identity is single-operator and deployment-configured, not a multi-user account system. Per-user mission ownership, distributed rate limiting, mission-level budgets, durable worker leases, production credential rotation, and complete independent verification integrations remain outstanding. The Android companion's live pairing and diagnostics round-trip still require device testing. The current Android agent does not launch other apps, inject input, access personal files, execute shell commands, or control Virtual Master.
 
 Virtual Master remains fail-closed until a permitted and technically verified control channel exists. Do not enable external side effects based only on a successful build or planner response.
 
@@ -78,6 +80,10 @@ Virtual Master remains fail-closed until a permitted and technically verified co
 The selected direction is an isolated Python service using Hugging Face `smolagents` with `ToolCallingAgent`. This is an architecture decision only; the runtime is not installed or connected yet. CARLYX CORE remains authoritative for permissions, approvals, budgets, execution, checkpoints, audit, and verification.
 
 See [smolagents integration plan](docs/SMOLAGENTS_INTEGRATION_PLAN.md) and [open-source reuse audit](docs/OPEN_SOURCE_REUSE_AUDIT.md).
+
+## Evidence retention
+
+Phase 3M adds a proposal for immutable, digest-bound UTF-8 evidence artifacts. It is not applied to a production database. The store is internal to Core; workers and browsers receive no database credentials or direct artifact reads.
 
 ## Deployment safety
 
