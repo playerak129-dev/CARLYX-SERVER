@@ -35,6 +35,17 @@ test("PostgreSQL evidence vault binds content to ledger and actor and keeps it i
   assert.equal(loaded.loaded,true);
   if (loaded.loaded) { assert.equal(loaded.artifacts[0]?.content,"Worker execution was not observed."); assert.equal(loaded.artifacts[0]?.digest,evidenceDigest); }
   assert.deepEqual(await vault.loadForDecision({decisionId,actorId:workerId}),{loaded:false,reason:"actor_mismatch"});
+  const secondLedgerKey="f".repeat(64), secondCommandId=randomUUID(), secondDecisionId=randomUUID();
+  await pool.query("INSERT INTO carlyx_worker_command_ledger (ledger_key,worker_id,mission_id,action_id,idempotency_key,command_id,action_digest,payload_digest,command_payload,status,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'reserved',$10)",
+    [secondLedgerKey,workerId,missionId,actionId,"vault-actor-mismatch",secondCommandId,actionDigest,payloadDigest,"{}",new Date(now-180_000)]);
+  const secondSaved=await vault.save({ledgerKey:secondLedgerKey,actorId,artifacts:[{content:"evidence captured by a different actor",capturedAt}]});
+  assert.equal(secondSaved.saved,true);
+  if (secondSaved.saved) {
+    const mismatchedDecision:OperatorDecisionInput={decisionId:secondDecisionId,ledgerKey:secondLedgerKey,commandId:secondCommandId,workerId,missionId,actionDigest,actorId:workerId,
+      resolution:"confirm_not_executed",evidenceDigests:secondSaved.digests,rationale:"Testing evidence actor mismatch.",decidedAt:capturedAt};
+    assert.deepEqual(await new PostgresOperatorAuditStore(pool).recordDecision(mismatchedDecision,now),{recorded:true});
+    assert.deepEqual(await vault.loadForDecision({decisionId:secondDecisionId,actorId:workerId}),{loaded:false,reason:"evidence_missing"});
+  }
   await assert.rejects(() => pool.query("UPDATE carlyx_evidence_artifact SET content='tampered' WHERE ledger_key=$1",[ledgerKey]), /evidence_vault_is_append_only/);
   await assert.rejects(() => pool.query("DELETE FROM carlyx_evidence_artifact WHERE ledger_key=$1",[ledgerKey]), /evidence_vault_is_append_only/);
   await assert.rejects(() => pool.query("TRUNCATE carlyx_evidence_artifact"), /evidence_vault_is_append_only/);
