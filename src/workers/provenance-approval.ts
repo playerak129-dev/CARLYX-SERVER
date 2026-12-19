@@ -60,7 +60,7 @@ export async function issueApprovalFromVerifiedProvenance(
     artifacts.push({
       artifactId: read.artifactId, decisionId: read.decisionId, actorId: read.actorId,
       sourceKind: read.sourceKind, sourceRef: read.sourceRef, digest: read.digest,
-      content: read.content, createdAt: read.createdAt ?? input.context.decidedAt,
+      content: read.content, createdAt: read.createdAt,
     });
   }
 
