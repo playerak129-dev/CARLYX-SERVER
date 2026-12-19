@@ -81,6 +81,10 @@ The selected direction is an isolated Python service using Hugging Face `smolage
 
 See [smolagents integration plan](docs/SMOLAGENTS_INTEGRATION_PLAN.md) and [open-source reuse audit](docs/OPEN_SOURCE_REUSE_AUDIT.md).
 
+## Evidence retention
+
+Phase 3M adds a proposal for immutable, digest-bound UTF-8 evidence artifacts. It is not applied to a production database. The store is internal to Core; workers and browsers receive no database credentials or direct artifact reads.
+
 ## Deployment safety
 
 Do not point development migrations or tests at the production Neon branch. Do not deploy, merge draft pull requests, add paid resources, or enable production execution without explicit authorization and a separate staging validation.
