@@ -7,7 +7,8 @@ Adds a PostgreSQL schema proposal and transactional store for issuing and consum
 - Locks and rechecks the authoritative ledger row; only unresolved reserved/accepted commands with no result qualify.
 - Requires exact action and payload digests.
 - Requires the matching immutable operator audit decision to be `confirm_not_executed`, with the same actor and action digest.
-- Requires the upstream verified evidence digest set to match the evidence digests stored for that decision exactly.
+- Uses the same PostgreSQL evidence vault to load the exact decision and actor; actual stored bytes are re-hashed before their digest set is accepted.
+- Callers cannot submit a trusted digest list. Missing, cross-actor, or cross-ledger evidence blocks issuance.
 - Approval lifetime is positive and capped at five minutes; decision ID and approval ID are unique.
 
 ## Consume path
@@ -22,7 +23,7 @@ Adds a PostgreSQL schema proposal and transactional store for issuing and consum
 - Schema is proposal-only. CI applies it solely in a random disposable PostgreSQL schema.
 
 ## Boundaries and prerequisites
-- Phase 3M adds bounded text evidence persistence and hash verification. Authentic source capture and provenance still depend on a trusted upstream adapter.
+- Phase 3M adds bounded text evidence persistence and hash verification; Phase 3N wires that vault directly into approval issuance. Authentic source capture still depends on a trusted upstream adapter.
 - Approval issuance/consumption is not wired to HTTP or dispatcher.
 - No new ledger reservation is created and no worker is called.
 - No production DB access, migration, deployment, merge or spending occurred.
