@@ -7,9 +7,9 @@ const DIGEST = /^sha256:[a-f0-9]{64}$/;
 const MAX_TEXT_BYTES = 4096;
 
 export function hostAllowed(hostname, allowedHosts) {
-  const host = hostname.toLowerCase().replace(/\\.$/, "");
+  const host = hostname.toLowerCase().replace(/\.$/, "");
   return allowedHosts.some(item => {
-    const allowed = item.toLowerCase().replace(/\\.$/, "");
+    const allowed = item.toLowerCase().replace(/\.$/, "");
     return allowed && (host === allowed || host.endsWith("." + allowed));
   });
 }
@@ -55,8 +55,11 @@ export function validateBrowserCommand(command, workerId, now = Date.now()) {
       !UUID.test(command.actionId ?? "") || !DIGEST.test(command.actionDigest ?? "")) {
     throw new Error("worker_command_identity_invalid");
   }
-  if (command.command !== "browser.extract_text" ||
-      !Array.isArray(command.requiredScopes) || !command.requiredScopes.includes("browser.read") ||
+  if (typeof command.idempotencyKey !== "string" || command.idempotencyKey.length < 1 ||
+      command.idempotencyKey.length > 128 || typeof command.command !== "string" ||
+      command.command !== "browser.extract_text" ||
+      !Array.isArray(command.requiredScopes) || command.requiredScopes.length !== 1 ||
+      command.requiredScopes[0] !== "browser.read" ||
       !command.parameters || typeof command.parameters !== "object" || Array.isArray(command.parameters)) {
     throw new Error("worker_command_not_permitted");
   }
@@ -69,7 +72,8 @@ export function validateBrowserCommand(command, workerId, now = Date.now()) {
     throw new Error("worker_command_expired");
   }
   const keys = Object.keys(command.parameters);
-  if (keys.some(key => !["url", "maxTextBytes"].includes(key))) throw new Error("worker_parameters_unknown_fields");
+  if (keys.some(key => !["url", "maxTextBytes"].includes(key)) ||
+      typeof command.parameters.url !== "string") throw new Error("worker_parameters_unknown_fields");
   const limit = command.parameters.maxTextBytes ?? MAX_TEXT_BYTES;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_TEXT_BYTES) throw new Error("worker_text_limit_invalid");
   return { url: command.parameters.url, maxTextBytes: limit };
