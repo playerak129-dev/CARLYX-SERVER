@@ -24,6 +24,37 @@ function validateEndpoint(raw: string): URL | null {
   }
 }
 
+/** Read at most MAX_RESPONSE_BYTES from the stream; never buffer an unbounded body. */
+async function readBoundedBody(response: Response, maxBytes: number): Promise<string> {
+  const declared = response.headers.get("content-length");
+  if (declared !== null) {
+    if (!/^\d+$/.test(declared)) throw new Error("invalid_response_length");
+    if (Number(declared) > maxBytes) throw new RangeError("response_too_large");
+  }
+  if (!response.body) throw new Error("response_body_missing");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new RangeError("response_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
 /**
  * Sends one already-authorized command. No retries are performed: a timeout is
  * an uncertain outcome and must be reconciled against the durable command ledger.
@@ -59,14 +90,11 @@ export async function sendWorkerCommand(
   }
   if (response.status >= 300 && response.status < 400) return { ok: false, reason: "redirect_blocked" };
   if (!response.ok) return { ok: false, reason: "http_error" };
-  const length = Number(response.headers.get("content-length") ?? "0");
-  if (Number.isFinite(length) && length > MAX_RESPONSE_BYTES) return { ok: false, reason: "response_too_large" };
   try {
-    const body = await response.text();
-    if (Buffer.byteLength(body, "utf8") > MAX_RESPONSE_BYTES) return { ok: false, reason: "response_too_large" };
+    const body = await readBoundedBody(response, MAX_RESPONSE_BYTES);
     const parsed: unknown = JSON.parse(body);
     return { ok: true, result: validateWorkerResult(parsed, command) };
-  } catch {
-    return { ok: false, reason: "invalid_response" };
+  } catch (error) {
+    return { ok: false, reason: error instanceof RangeError ? "response_too_large" : "invalid_response" };
   }
 }
