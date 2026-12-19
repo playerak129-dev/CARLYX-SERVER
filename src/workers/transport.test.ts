@@ -127,6 +127,6 @@ test("does not accept an arbitrary worker endpoint without an allowlist", async 
   const outcome = await sendWorkerCommand(command, {
     ...unsafeConfig,
     fetchImpl: async () => new Response(JSON.stringify(result)),
-  } as typeof config);
+  } as unknown as typeof config);
   assert.deepEqual(outcome, { ok: false, reason: "invalid_configuration" });
 });
