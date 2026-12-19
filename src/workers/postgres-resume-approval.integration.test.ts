@@ -37,12 +37,16 @@ test("PostgreSQL resume approvals are actor-bound, digest-bound, expiring and si
   const store=new PostgresResumeApprovalStore(pool), approvalId=randomUUID();
   const issue={approvalId,ledgerKey,decisionId,actorId,actionDigest,payloadDigest,
     verifiedEvidenceDigests:[evidenceDigest],issuedAt,expiresAt};
-  const wrongEvidence = await store.issue({...issue,verifiedEvidenceDigests:[sha("wrong")]});\n  assert.equal(wrongEvidence.issued ? "issued" : wrongEvidence.reason,"evidence_set_mismatch");
-  const wrongActor = await store.issue({...issue,actorId:workerId});\n  assert.equal(wrongActor.issued ? "issued" : wrongActor.reason,"decision_not_authorized");
+  const wrongEvidence = await store.issue({...issue,verifiedEvidenceDigests:[sha("wrong")]});
+  assert.equal(wrongEvidence.issued ? "issued" : wrongEvidence.reason,"evidence_set_mismatch");
+  const wrongActor = await store.issue({...issue,actorId:workerId});
+  assert.equal(wrongActor.issued ? "issued" : wrongActor.reason,"decision_not_authorized");
   assert.equal((await store.issue(issue)).issued,true);
-  assert.equal((await store.issue({...issue,approvalId:randomUUID()})).reason,"approval_already_exists");
+  const duplicateApproval = await store.issue({...issue,approvalId:randomUUID()});
+  assert.equal(duplicateApproval.issued ? "issued" : duplicateApproval.reason,"approval_already_exists");
 
-  const actorMismatch = await store.consume({approvalId,actorId:workerId,now:issuedAt});\n  assert.equal(actorMismatch.consumed ? "consumed" : actorMismatch.reason,"actor_mismatch");
+  const actorMismatch = await store.consume({approvalId,actorId:workerId,now:issuedAt});
+  assert.equal(actorMismatch.consumed ? "consumed" : actorMismatch.reason,"actor_mismatch");
   const concurrent=await Promise.all([
     store.consume({approvalId,actorId,now:issuedAt}),
     store.consume({approvalId,actorId,now:issuedAt}),
@@ -62,6 +66,7 @@ test("PostgreSQL resume approvals are actor-bound, digest-bound, expiring and si
   assert.equal((await new PostgresOperatorAuditStore(pool).recordDecision(secondDecision,now)).recorded,true);
   assert.equal((await store.issue({...issue,approvalId:expiredId,ledgerKey:secondKey,decisionId:expiredDecisionId,
     issuedAt:new Date(now-600_000).toISOString(),expiresAt:new Date(now-300_000).toISOString()})).issued,true);
-  const expired = await store.consume({approvalId:expiredId,actorId,now:issuedAt});\n  assert.equal(expired.consumed ? "consumed" : expired.reason,"approval_expired");
+  const expired = await store.consume({approvalId:expiredId,actorId,now:issuedAt});
+  assert.equal(expired.consumed ? "consumed" : expired.reason,"approval_expired");
   await assert.rejects(()=>pool.query("DELETE FROM carlyx_resume_approval WHERE approval_id=$1",[approvalId]),/resume_approval_is_append_only_except_consumption/);
 });
