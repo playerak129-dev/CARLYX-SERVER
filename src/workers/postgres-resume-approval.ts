@@ -123,7 +123,8 @@ export class PostgresResumeApprovalStore {
       if (approval.consumed_at !== null) {
         await client.query("ROLLBACK"); return { consumed: false, reason: "approval_already_consumed" };
       }
-      const approvalExpiry = approval.expires_at instanceof Date ? approval.expires_at.getTime() : Date.parse(approval.expires_at);\n      if (!Number.isFinite(approvalExpiry) || approvalExpiry <= nowMs) {
+      const approvalExpiry = approval.expires_at instanceof Date ? approval.expires_at.getTime() : Date.parse(approval.expires_at);
+      if (!Number.isFinite(approvalExpiry) || approvalExpiry <= nowMs) {
         await client.query("ROLLBACK"); return { consumed: false, reason: "approval_expired" };
       }
       if (approval.actor_id !== input.actorId) {
