@@ -105,10 +105,10 @@ export class PostgresEvidenceVault {
     if (decision.rowCount !== 1 || !decisionRow) return { loaded: false, reason: "decision_missing" };
     if (decisionRow.actor_id !== input.actorId) return { loaded: false, reason: "actor_mismatch" };
     if (decisionRow.resolution !== "confirm_not_executed") return { loaded: false, reason: "decision_not_eligible" };
-    const rows = await this.pool.query<{ evidence_digest: string; content: string | null; byte_length: number | null; source_url: string | null; captured_at: Date | string | null }>(
+    const rows = await this.pool.query<{ evidence_digest: string; actor_id: string | null; content: string | null; byte_length: number | null; source_url: string | null; captured_at: Date | string | null }>(
       "SELECT e.evidence_digest,v.actor_id,v.content,v.byte_length,v.source_url,v.captured_at FROM carlyx_operator_reconciliation_evidence e LEFT JOIN carlyx_evidence_artifact v ON v.ledger_key=$2 AND v.evidence_digest=e.evidence_digest WHERE e.decision_id=$1 ORDER BY e.evidence_index ASC",
       [input.decisionId, decisionRow.ledger_key]);
-    if (rows.rowCount < 1 || rows.rowCount > MAX_ARTIFACTS) return { loaded: false, reason: "evidence_missing" };
+    if (rows.rows.length < 1 || rows.rows.length > MAX_ARTIFACTS) return { loaded: false, reason: "evidence_missing" };
     const artifacts: PreparedEvidence[] = [];
     let totalBytes = 0;
     for (const row of rows.rows) {
