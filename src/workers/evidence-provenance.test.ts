@@ -15,7 +15,7 @@ test("rejects another decision or actor",()=>{
  assert.equal(verifyEvidenceProvenance(context,expected,[{...artifact,actorId:randomUUID()}],Date.parse(createdAt)).valid,false);
 });
 test("rejects source substitution and worker source not bound to command",()=>{
- assert.equal(verifyEvidenceProvenance(context,[{...expected[0],sourceRef:randomUUID()}],[artifact],Date.parse(createdAt)).valid,false);
+ assert.equal(verifyEvidenceProvenance(context,[{digest,sourceKind:"worker_result" as const,sourceRef:randomUUID()}],[artifact],Date.parse(createdAt)).valid,false);
  assert.equal(verifyEvidenceProvenance(context,expected,[{...artifact,sourceRef:randomUUID()}],Date.parse(createdAt)).valid,false);
 });
 test("rejects artifacts recorded before decision or in future",()=>{
