@@ -9,7 +9,7 @@ export type StoreEvidenceResult=
  |{stored:true;artifactId:string;digest:string;byteLength:number}
  |{stored:false;reason:"invalid_input"|"decision_not_authorized"|"evidence_not_audited"|"evidence_limit_exceeded"|"artifact_already_exists"};
 export type ReadEvidenceResult=
- |{found:true;artifactId:string;decisionId:string;actorId:string;sourceKind:EvidenceSourceKind;sourceRef:string;digest:string;content:string;byteLength:number}
+ |{found:true;artifactId:string;decisionId:string;actorId:string;sourceKind:EvidenceSourceKind;sourceRef:string;digest:string;content:string;byteLength:number;createdAt:string}
  |{found:false;reason:"invalid_input"|"not_found"|"integrity_failure"};
 function hash(content:string){return "sha256:"+createHash("sha256").update(content,"utf8").digest("hex");}
 function validText(content:unknown):content is string{return typeof content==="string"&&content.length>0&&!content.includes("\0")&&!content.includes("\uFFFD")&&Buffer.byteLength(content,"utf8")<=MAX_BYTES;}
@@ -54,7 +54,7 @@ export class PostgresEvidenceStore{
   if(!UUID.test(input.artifactId)||!UUID.test(input.decisionId)||!UUID.test(input.actorId))return{found:false,reason:"invalid_input"};
   const result=await this.pool.query<{
    artifact_id:string;decision_id:string;actor_id:string;evidence_digest:string;media_type:string;
-   source_kind:EvidenceSourceKind;source_ref:string;content_bytes:Buffer;
+   source_kind:EvidenceSourceKind;source_ref:string;content_bytes:Buffer;created_at:Date|string;
   }>(`SELECT artifact_id,decision_id,actor_id,evidence_digest,media_type,source_kind,source_ref,content_bytes
       FROM carlyx_evidence_artifact WHERE artifact_id=$1 AND decision_id=$2 AND actor_id=$3`,
       [input.artifactId,input.decisionId,input.actorId]);
@@ -63,6 +63,6 @@ export class PostgresEvidenceStore{
   if(row.media_type!==MEDIA_TYPE||!Buffer.isBuffer(row.content_bytes)||row.content_bytes.length<1||row.content_bytes.length>MAX_BYTES)return{found:false,reason:"integrity_failure"};
   const content=row.content_bytes.toString("utf8");
   if(!validText(content)||!Buffer.from(content,"utf8").equals(row.content_bytes)||hash(content)!==row.evidence_digest)return{found:false,reason:"integrity_failure"};
-  return{found:true,artifactId:row.artifact_id,decisionId:row.decision_id,actorId:row.actor_id,sourceKind:row.source_kind,sourceRef:row.source_ref,digest:row.evidence_digest,content,byteLength:row.content_bytes.length};
+  return{found:true,artifactId:row.artifact_id,decisionId:row.decision_id,actorId:row.actor_id,sourceKind:row.source_kind,sourceRef:row.source_ref,digest:row.evidence_digest,content,byteLength:row.content_bytes.length,createdAt:row.created_at instanceof Date?row.created_at.toISOString():new Date(row.created_at).toISOString()};
  }
 }
