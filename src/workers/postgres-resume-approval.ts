@@ -25,7 +25,7 @@ export interface ConsumeResumeApprovalInput {
 }
 export type ConsumeResumeApprovalResult =
   | { consumed: true; approvalId: string; ledgerKey: string; actionDigest: string; payloadDigest: string; decisionId: string }
-  | { consumed: false; reason: "invalid_input" | "approval_missing" | "approval_expired" | "approval_already_consumed" | "actor_mismatch" | "ledger_changed" | "decision_changed" };
+  | { consumed: false; reason: "invalid_input" | "approval_missing" | "approval_expired" | "approval_not_yet_valid" | "approval_already_consumed" | "actor_mismatch" | "ledger_changed" | "decision_changed" };
 
 type DbApproval = {
   approval_id: string; ledger_key: string; decision_id: string; actor_id: string;
@@ -126,6 +126,10 @@ export class PostgresResumeApprovalStore {
       const approvalExpiry = approval.expires_at instanceof Date ? approval.expires_at.getTime() : Date.parse(approval.expires_at);
       if (!Number.isFinite(approvalExpiry) || approvalExpiry <= nowMs) {
         await client.query("ROLLBACK"); return { consumed: false, reason: "approval_expired" };
+      }
+      const approvalIssuedAt = approval.issued_at instanceof Date ? approval.issued_at.getTime() : Date.parse(approval.issued_at);
+      if (!Number.isFinite(approvalIssuedAt) || approvalIssuedAt > nowMs) {
+        await client.query("ROLLBACK"); return { consumed: false, reason: "approval_not_yet_valid" };
       }
       if (approval.actor_id !== input.actorId) {
         await client.query("ROLLBACK"); return { consumed: false, reason: "actor_mismatch" };
