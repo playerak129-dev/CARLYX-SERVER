@@ -24,6 +24,7 @@ export function prepareEvidenceBatch(ledgerKey: string, actorId: string, artifac
   let totalBytes = 0;
   for (const item of artifacts) {
     if (!item || typeof item.content !== "string" || item.content.length === 0 || item.content.includes("\u0000") ||
+        Buffer.from(item.content, "utf8").toString("utf8") !== item.content ||
         typeof item.capturedAt !== "string") return { valid: false, reason: "invalid_content" };
     const byteLength = Buffer.byteLength(item.content, "utf8");
     if (byteLength < 1 || byteLength > MAX_ARTIFACT_BYTES) return { valid: false, reason: "artifact_too_large" };
@@ -105,13 +106,13 @@ export class PostgresEvidenceVault {
     if (decisionRow.actor_id !== input.actorId) return { loaded: false, reason: "actor_mismatch" };
     if (decisionRow.resolution !== "confirm_not_executed") return { loaded: false, reason: "decision_not_eligible" };
     const rows = await this.pool.query<{ evidence_digest: string; content: string | null; byte_length: number | null; source_url: string | null; captured_at: Date | string | null }>(
-      "SELECT e.evidence_digest,v.content,v.byte_length,v.source_url,v.captured_at FROM carlyx_operator_reconciliation_evidence e LEFT JOIN carlyx_evidence_artifact v ON v.ledger_key=$2 AND v.evidence_digest=e.evidence_digest WHERE e.decision_id=$1 ORDER BY e.evidence_index ASC",
+      "SELECT e.evidence_digest,v.actor_id,v.content,v.byte_length,v.source_url,v.captured_at FROM carlyx_operator_reconciliation_evidence e LEFT JOIN carlyx_evidence_artifact v ON v.ledger_key=$2 AND v.evidence_digest=e.evidence_digest WHERE e.decision_id=$1 ORDER BY e.evidence_index ASC",
       [input.decisionId, decisionRow.ledger_key]);
     if (rows.rowCount < 1 || rows.rowCount > MAX_ARTIFACTS) return { loaded: false, reason: "evidence_missing" };
     const artifacts: PreparedEvidence[] = [];
     let totalBytes = 0;
     for (const row of rows.rows) {
-      if (!SHA256.test(row.evidence_digest) || typeof row.content !== "string" || typeof row.byte_length !== "number" || row.content.includes("\u0000"))
+      if (!SHA256.test(row.evidence_digest) || row.actor_id !== input.actorId || typeof row.content !== "string" || typeof row.byte_length !== "number" || row.content.includes("\u0000"))
         return { loaded: false, reason: "evidence_missing" };
       const byteLength = Buffer.byteLength(row.content, "utf8");
       const actual = "sha256:" + createHash("sha256").update(row.content, "utf8").digest("hex");
