@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import type { WorkerCommand, WorkerResult } from "./protocol.js";
+import { stableWorkerPayloadDigest } from "./protocol.js";
 
 export type Reservation =
   | { accepted: true; key: string; payloadDigest: string }
@@ -30,22 +30,9 @@ export class InMemoryCommandLedger implements CommandLedger {
     return JSON.stringify([command.workerId, command.missionId, command.actionId, command.idempotencyKey]);
   }
 
-  private stablePayloadDigest(command: WorkerCommand): string {
-    const stablePayload = {
-      workerId: command.workerId,
-      missionId: command.missionId,
-      actionId: command.actionId,
-      actionDigest: command.actionDigest,
-      command: command.command,
-      parameters: command.parameters,
-      requiredScopes: [...command.requiredScopes].sort(),
-    };
-    return "sha256:" + createHash("sha256").update(JSON.stringify(stablePayload)).digest("hex");
-  }
-
   async reserve(command: WorkerCommand): Promise<Reservation> {
     const key = this.keyFor(command);
-    const payloadDigest = this.stablePayloadDigest(command);
+    const payloadDigest = stableWorkerPayloadDigest(command);
     const existing = this.entries.get(key);
     if (existing) {
       return existing.payloadDigest === payloadDigest
@@ -63,8 +50,9 @@ export class InMemoryCommandLedger implements CommandLedger {
 
   async recordResult(key: string, result: WorkerResult): Promise<boolean> {
     const entry = this.entries.get(key);
-    if (!entry || entry.result || result.commandId !== entry.commandId ||
-        result.workerId !== entry.workerId || result.actionDigest !== entry.actionDigest) return false;
+    if (!entry || entry.result || result.status === "accepted" ||
+        result.commandId !== entry.commandId || result.workerId !== entry.workerId ||
+        result.actionDigest !== entry.actionDigest) return false;
     entry.result = result;
     return true;
   }
