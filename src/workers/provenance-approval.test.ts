@@ -16,7 +16,7 @@ const input={
  artifactIds:[artifact.artifactId],approvalId:randomUUID(),payloadDigest:hash("payload"),
  issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+120_000).toISOString(),nowMs:now,
 };
-function dependencies(read:ReadEvidenceResult=artifact,issueResult={issued:true as const,approvalId:input.approvalId,expiresAt:input.expiresAt}){
+function dependencies(read:ReadEvidenceResult=artifact,issueResult:{issued:true;approvalId:string;expiresAt:string}|{issued:false;reason:"invalid_input"|"ledger_not_resumable"|"decision_not_authorized"|"evidence_set_mismatch"|"approval_already_exists"|"ledger_missing"}={issued:true,approvalId:input.approvalId,expiresAt:input.expiresAt}){
  const issued:unknown[]=[];
  return {issued,evidence:{async read(){return read;}},approvals:{async issue(v:unknown){issued.push(v);return issueResult;}}};
 }
