@@ -68,6 +68,35 @@ function validateJsonValue(value: unknown, depth = 0, budget = { nodes: 0 }): bo
     validateJsonValue(item, depth + 1, budget));
 }
 
+/** Stable JSON encoding: object insertion order cannot alter idempotency digests. */
+export function canonicalJsonStringify(value: unknown): string {
+  const normalize = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(normalize);
+    if (isRecord(item)) {
+      const output: Record<string, unknown> = {};
+      for (const key of Object.keys(item).sort()) output[key] = normalize(item[key]);
+      return output;
+    }
+    return item;
+  };
+  const encoded = JSON.stringify(normalize(value));
+  if (typeof encoded !== "string") throw new Error("worker_payload_not_json_serializable");
+  return encoded;
+}
+
+export function stableWorkerPayloadDigest(command: WorkerCommand): string {
+  const stablePayload = {
+    workerId: command.workerId,
+    missionId: command.missionId,
+    actionId: command.actionId,
+    actionDigest: command.actionDigest,
+    command: command.command,
+    parameters: command.parameters,
+    requiredScopes: [...command.requiredScopes].sort(),
+  };
+  return "sha256:" + createHash("sha256").update(canonicalJsonStringify(stablePayload)).digest("hex");
+}
+
 export function validateWorkerCommand(input: unknown, now = Date.now()): WorkerCommand {
   if (!isRecord(input) || byteLength(input) > MAX_COMMAND_BYTES) throw new Error("worker_command_invalid_size_or_shape");
   const x = input;
@@ -76,7 +105,8 @@ export function validateWorkerCommand(input: unknown, now = Date.now()): WorkerC
     if (typeof x[key] !== "string" || !UUID.test(x[key] as string)) throw new Error("worker_command_invalid_identifier");
   }
   if (typeof x.actionDigest !== "string" || !SHA256.test(x.actionDigest)) throw new Error("worker_command_invalid_digest");
-  if (!boundedString(x.idempotencyKey, 200) || !boundedString(x.command, 80)) throw new Error("worker_command_invalid_fields");
+  // Keep this aligned with the PostgreSQL varchar(128) idempotency column.
+  if (!boundedString(x.idempotencyKey, 128) || !boundedString(x.command, 80)) throw new Error("worker_command_invalid_fields");
   if (!isRecord(x.parameters) || !validateJsonValue(x.parameters)) throw new Error("worker_command_invalid_parameters");
   if (!validIso(x.issuedAt) || !validIso(x.expiresAt)) throw new Error("worker_command_invalid_timestamps");
   const issuedAt = Date.parse(x.issuedAt);
@@ -109,16 +139,20 @@ export function validateWorkerResult(input: unknown, expected: Pick<WorkerComman
     throw new Error("worker_result_invalid_duration");
   }
   if (x.evidence !== undefined) {
-    if (!isRecord(x.evidence) || !["url", "sha256", "text"].includes(String(x.evidence.kind)) || !boundedString(x.evidence.value, x.evidence.kind === "text" ? 4096 : 2048)) {
+    if (!isRecord(x.evidence) || Object.keys(x.evidence).some(key => key !== "kind" && key !== "value") ||
+        !["url", "sha256", "text"].includes(String(x.evidence.kind)) ||
+        !boundedString(x.evidence.value, x.evidence.kind === "text" ? 4096 : 2048)) {
       throw new Error("worker_result_invalid_evidence");
     }
     if (x.evidence.kind === "sha256" && !SHA256.test(x.evidence.value as string)) throw new Error("worker_result_invalid_evidence");
     if (x.evidence.kind === "url") {
-      try { const url = new URL(x.evidence.value as string); if (url.protocol !== "https:" || url.username || url.password) throw new Error(); }
+      try { const url = new URL(x.evidence.value as string); if (url.protocol !== "https:" || !url.hostname || url.username || url.password) throw new Error(); }
       catch { throw new Error("worker_result_invalid_evidence"); }
     }
   }
-  if (x.errorCode !== undefined && !/^[a-z][a-z0-9_]{0,63}$/.test(String(x.errorCode))) throw new Error("worker_result_invalid_error_code");
+  if (x.errorCode !== undefined && (typeof x.errorCode !== "string" || !/^[a-z][a-z0-9_]{0,63}$/.test(x.errorCode))) {
+    throw new Error("worker_result_invalid_error_code");
+  }
   const allowed = new Set(["protocolVersion", "commandId", "workerId", "actionDigest", "status", "startedAt", "finishedAt", "durationMs", "evidence", "errorCode"]);
   if (Object.keys(x).some(key => !allowed.has(key))) throw new Error("worker_result_unknown_fields");
   return x as WorkerResult;
@@ -139,5 +173,5 @@ export function commandPayloadDigest(command: WorkerCommand): string {
     expiresAt: command.expiresAt,
     requiredScopes: [...command.requiredScopes].sort(),
   };
-  return "sha256:" + createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
+  return "sha256:" + createHash("sha256").update(canonicalJsonStringify(normalized)).digest("hex");
 }
