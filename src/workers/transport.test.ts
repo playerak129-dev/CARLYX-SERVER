@@ -24,7 +24,7 @@ const result: WorkerResult = {
   startedAt: "2026-12-18T20:00:01.000Z", finishedAt: "2026-12-18T20:00:02.000Z",
   durationMs: 1000, evidence: { kind: "text", value: "page text" },
 };
-const config = { endpoint: "https://worker.example.test/internal/execute", bearerToken: "x".repeat(40) };
+const config = { endpoint: "https://worker.example.test/internal/execute", bearerToken: "x".repeat(40), allowedHosts: ["worker.example.test"] };
 
 test("sends a command and validates the worker result envelope", async () => {
   const outcome = await sendWorkerCommand(command, {
@@ -108,4 +108,25 @@ test("rejects malformed content-length and invalid UTF-8 responses", async () =>
     ...config, fetchImpl: async () => invalidUtf8,
   });
   assert.deepEqual(invalidEncoding, { ok: false, reason: "invalid_response" });
+});
+
+
+test("rejects endpoints outside the Core-provisioned host allowlist", async () => {
+  let called = false;
+  const outcome = await sendWorkerCommand(command, {
+    ...config,
+    endpoint: "https://attacker.example.test/internal/execute",
+    fetchImpl: async () => { called = true; return new Response(JSON.stringify(result)); },
+  });
+  assert.deepEqual(outcome, { ok: false, reason: "invalid_configuration" });
+  assert.equal(called, false);
+});
+
+test("does not accept an arbitrary worker endpoint without an allowlist", async () => {
+  const { allowedHosts: _ignored, ...unsafeConfig } = config;
+  const outcome = await sendWorkerCommand(command, {
+    ...unsafeConfig,
+    fetchImpl: async () => new Response(JSON.stringify(result)),
+  } as typeof config);
+  assert.deepEqual(outcome, { ok: false, reason: "invalid_configuration" });
 });
