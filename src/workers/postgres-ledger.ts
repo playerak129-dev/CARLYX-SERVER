@@ -1,21 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import type { WorkerCommand, WorkerResult } from "./protocol.js";
+import { stableWorkerPayloadDigest, type WorkerCommand, type WorkerResult } from "./protocol.js";
 import type { CommandLedger, Reservation } from "./ledger.js";
 import { evaluateLedgerRecovery, type LedgerStatus, type RecoveryDecision } from "./recovery.js";
 
-function stablePayloadDigest(command: WorkerCommand): string {
-  const stablePayload = {
-    workerId: command.workerId,
-    missionId: command.missionId,
-    actionId: command.actionId,
-    actionDigest: command.actionDigest,
-    command: command.command,
-    parameters: command.parameters,
-    requiredScopes: [...command.requiredScopes].sort(),
-  };
-  return "sha256:" + createHash("sha256").update(JSON.stringify(stablePayload)).digest("hex");
-}
 
 function ledgerKey(command: WorkerCommand): string {
   return createHash("sha256").update(JSON.stringify([
@@ -32,7 +20,7 @@ export class PostgresCommandLedger implements CommandLedger {
 
   async reserve(command: WorkerCommand): Promise<Reservation> {
     const key = ledgerKey(command);
-    const digest = stablePayloadDigest(command);
+    const digest = stableWorkerPayloadDigest(command);
     const client: PoolClient = await this.pool.connect();
     try {
       await client.query("BEGIN");
