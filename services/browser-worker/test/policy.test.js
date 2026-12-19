@@ -36,3 +36,15 @@ test("accepts only short-lived read-only browser commands", () => {
   assert.throws(() => validateBrowserCommand({ ...base, expiresAt: "2026-12-18T00:00:20.000Z" }, workerId, now), /expired/);
   assert.throws(() => validateBrowserCommand({ ...base, parameters: { ...base.parameters, script: "x" } }, workerId, now), /unknown_fields/);
 });
+
+
+test("normalizes trailing DNS dots in allowlist comparisons", () => {
+  assert.equal(hostAllowed("docs.example.com.", ["example.com."]), true);
+});
+
+test("enforces the database idempotency bound and exact browser scope", () => {
+  const now = Date.parse("2026-12-18T00:00:30.000Z");
+  assert.throws(() => validateBrowserCommand({ ...base, idempotencyKey: "x".repeat(129) }, workerId, now), /not_permitted/);
+  assert.throws(() => validateBrowserCommand({ ...base, requiredScopes: ["browser.read", "admin"] }, workerId, now), /not_permitted/);
+  assert.throws(() => validateBrowserCommand({ ...base, parameters: { url: 42 } }, workerId, now), /unknown_fields/);
+});
