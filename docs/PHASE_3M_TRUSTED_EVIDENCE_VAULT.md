@@ -21,6 +21,7 @@ Persist the actual bounded evidence bytes used by operator reconciliation. A dig
 - Production retention, encryption-at-rest configuration, backup/restore, key management, privacy classification, and least-privilege grants must be reviewed before deployment.
 - Application actor binding assumes the caller is an authenticated Core service. The vault is not a substitute for HTTP authentication or multi-user authorization.
 - Evidence is not automatically attached to an audit decision; the caller must save the vault artifacts and use the returned digest set when recording the audit decision.
+- Phase 3N wires the vault into resume approval issuance, so callers cannot submit their own verified digest list.
 
 ## Explicitly not enabled
 No production migration, production database access, deployment, merge, spending, external side effects, worker dispatch, retry, mission resume, or Virtual Master control.
