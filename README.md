@@ -73,7 +73,7 @@ See [API contract](docs/API_CONTRACT.md) and [Android gateway](docs/ANDROID_AGEN
 
 This is not yet a fully autonomous production agent. The Web operator identity is single-operator and deployment-configured, not a multi-user account system. Per-user mission ownership, distributed rate limiting, mission-level budgets, durable worker leases, production credential rotation, and complete independent verification integrations remain outstanding. The Android companion's live pairing and diagnostics round-trip still require device testing. The current Android agent does not launch other apps, inject input, access personal files, execute shell commands, or control Virtual Master.
 
-Virtual Master remains fail-closed until a permitted and technically verified control channel exists. Do not enable external side effects based only on a successful build or planner response.
+Virtual Master guest control remains fail-closed. Phase 4 reviewed the public product material and current Android gateway, found no published third-party guest-control contract, and recorded a no-go decision for guest automation. A normal, user-approved host-app launch may be tested separately, but opening the host app is not proof that a guest has booted. See [Phase 4 feasibility audit](docs/PHASE_4_VIRTUAL_MASTER_FEASIBILITY.md). Do not enable external side effects based only on a successful build or planner response.
 
 ## AI runtime decision
 
