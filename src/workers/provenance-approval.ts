@@ -36,15 +36,22 @@ export async function issueApprovalFromVerifiedProvenance(
   evidenceStore: ProvenanceEvidenceReader,
   approvalStore: DurableApprovalIssuer,
 ): Promise<ProvenanceApprovalResult> {
+  if (!input || !input.context || !input.context.ledger || !Array.isArray(input.expected) ||
+      !Array.isArray(input.artifactIds)) return { issued: false, reason: "invalid_input" };
   const nowMs = input.nowMs ?? Date.now();
   const issuedAt = Date.parse(input.issuedAt);
   const expiresAt = Date.parse(input.expiresAt);
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   if (!Number.isSafeInteger(nowMs) || !Number.isFinite(issuedAt) || !Number.isFinite(expiresAt) ||
       issuedAt > nowMs + 30_000 || issuedAt < nowMs - 30_000 ||
-      expiresAt <= nowMs || expiresAt - issuedAt > 5 * 60_000 ||
+      expiresAt <= nowMs || expiresAt <= issuedAt || expiresAt - issuedAt > 5 * 60_000 ||
+      !uuid.test(input.approvalId) || !uuid.test(input.context.decisionId) || !uuid.test(input.context.actorId) ||
+      !/^[a-f0-9]{64}$/i.test(input.context.ledger.ledgerKey) || !uuid.test(input.context.ledger.commandId) ||
+      !uuid.test(input.context.ledger.workerId) || !uuid.test(input.context.ledger.missionId) ||
+      !/^sha256:[a-f0-9]{64}$/.test(input.context.ledger.actionDigest) ||
       !/^sha256:[a-f0-9]{64}$/.test(input.payloadDigest) ||
-      !Array.isArray(input.artifactIds) || input.artifactIds.length < 1 || input.artifactIds.length > 12 ||
-      input.artifactIds.some((id) => typeof id !== "string") ||
+      input.artifactIds.length < 1 || input.artifactIds.length > 12 ||
+      input.artifactIds.some((id) => typeof id !== "string" || !uuid.test(id)) ||
       new Set(input.artifactIds).size !== input.artifactIds.length ||
       input.artifactIds.length !== input.expected.length) return { issued: false, reason: "invalid_input" };
   if (input.context.resolution !== "confirm_not_executed") {
