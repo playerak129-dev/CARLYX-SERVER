@@ -22,7 +22,7 @@ Adds a PostgreSQL schema proposal and transactional store for issuing and consum
 - Schema is proposal-only. CI applies it solely in a random disposable PostgreSQL schema.
 
 ## Boundaries and prerequisites
-- No trusted evidence adapter or evidence blob storage is implemented here. The service must pass digest values only after verifying the actual bytes through a trusted adapter.
+- Phase 3M adds bounded text evidence persistence and hash verification. Authentic source capture and provenance still depend on a trusted upstream adapter.
 - Approval issuance/consumption is not wired to HTTP or dispatcher.
 - No new ledger reservation is created and no worker is called.
 - No production DB access, migration, deployment, merge or spending occurred.
