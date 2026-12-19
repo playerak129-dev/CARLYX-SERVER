@@ -70,3 +70,24 @@ test("rejects unsafe evidence URLs and unknown result fields", () => {
   assert.throws(() => validateWorkerResult(result, command), /invalid_evidence/);
   assert.throws(() => validateWorkerResult({ ...result, evidence: undefined, debug: "extra" }, command), /unknown_fields/);
 });
+
+
+test("canonical payload digests ignore nested object insertion order", () => {
+  const left = { ...command, parameters: { nested: { z: 1, a: 2 }, list: [1, 2] } };
+  const right = { ...command, parameters: { list: [1, 2], nested: { a: 2, z: 1 } } };
+  assert.equal(commandPayloadDigest(left), commandPayloadDigest(right));
+});
+
+test("rejects idempotency keys longer than the durable database column", () => {
+  assert.throws(() => validateWorkerCommand({ ...command, idempotencyKey: "x".repeat(129) }, now), /invalid_fields/);
+});
+
+test("rejects unknown nested evidence fields", () => {
+  const result = {
+    protocolVersion: 1, commandId: command.commandId, workerId: command.workerId,
+    actionDigest: command.actionDigest, status: "completed",
+    startedAt: "2026-12-18T12:00:01.000Z", finishedAt: "2026-12-18T12:00:03.000Z",
+    durationMs: 2000, evidence: { kind: "text", value: "ok", injected: true },
+  };
+  assert.throws(() => validateWorkerResult(result, command), /invalid_evidence/);
+});
