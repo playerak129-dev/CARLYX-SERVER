@@ -3,6 +3,8 @@ import { validateWorkerResult, type WorkerCommand, type WorkerResult } from "./p
 export interface WorkerTransportConfig {
   endpoint: string;
   bearerToken: string;
+  /** Exact hostnames provisioned by Core; never accept an arbitrary planner-supplied endpoint. */
+  allowedHosts: readonly string[];
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
 }
@@ -13,10 +15,14 @@ export type WorkerTransportOutcome =
 
 const MAX_RESPONSE_BYTES = 8_192;
 
-function validateEndpoint(raw: string): URL | null {
+function validateEndpoint(raw: string, allowedHosts: readonly string[]): URL | null {
   try {
     const url = new URL(raw);
-    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash ||
+    const host = url.hostname.toLowerCase().replace(/\\.$/, "");
+    const hostsValid = Array.isArray(allowedHosts) && allowedHosts.length > 0 &&
+      allowedHosts.every(item => typeof item === "string" && /^[a-z0-9.-]+$/i.test(item) && !item.includes(".."));
+    if (!hostsValid || !allowedHosts.some(item => item.toLowerCase().replace(/\\.$/, "") === host) ||
+        url.protocol !== "https:" || url.username || url.password || url.search || url.hash ||
         url.pathname !== "/internal/execute" || url.port && url.port !== "443") return null;
     return url;
   } catch {
@@ -63,7 +69,7 @@ export async function sendWorkerCommand(
   command: WorkerCommand,
   config: WorkerTransportConfig,
 ): Promise<WorkerTransportOutcome> {
-  const endpoint = typeof config.endpoint === "string" ? validateEndpoint(config.endpoint) : null;
+  const endpoint = typeof config.endpoint === "string" ? validateEndpoint(config.endpoint, config.allowedHosts) : null;
   if (!endpoint || typeof config.bearerToken !== "string" || Buffer.byteLength(config.bearerToken) < 32) {
     return { ok: false, reason: "invalid_configuration" };
   }
@@ -95,6 +101,10 @@ export async function sendWorkerCommand(
     const parsed: unknown = JSON.parse(body);
     return { ok: true, result: validateWorkerResult(parsed, command) };
   } catch (error) {
-    return { ok: false, reason: error instanceof RangeError ? "response_too_large" : "invalid_response" };
+    if (error instanceof RangeError) return { ok: false, reason: "response_too_large" };
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      return { ok: false, reason: "timeout" };
+    }
+    return { ok: false, reason: "invalid_response" };
   }
 }
