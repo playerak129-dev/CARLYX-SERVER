@@ -78,3 +78,34 @@ test("ledger records a result only once for an acquired reservation", async () =
   assert.equal(await ledger.recordResult(reservation.key, result), true);
   assert.equal(await ledger.recordResult(reservation.key, result), false);
 });
+
+
+test("rejects oversized streamed bodies before buffering the full response", async () => {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(5_000));
+      controller.enqueue(new Uint8Array(5_000));
+      controller.close();
+    },
+  });
+  const outcome = await sendWorkerCommand(command, {
+    ...config,
+    fetchImpl: async () => new Response(body, { status: 200 }),
+  });
+  assert.deepEqual(outcome, { ok: false, reason: "response_too_large" });
+});
+
+test("rejects malformed content-length and invalid UTF-8 responses", async () => {
+  const malformedLength = await sendWorkerCommand(command, {
+    ...config,
+    fetchImpl: async () => new Response(JSON.stringify(result), {
+      status: 200, headers: { "content-length": "not-a-number" },
+    }),
+  });
+  assert.deepEqual(malformedLength, { ok: false, reason: "invalid_response" });
+  const invalidUtf8 = new Response(new Uint8Array([0xc3, 0x28]), { status: 200 });
+  const invalidEncoding = await sendWorkerCommand(command, {
+    ...config, fetchImpl: async () => invalidUtf8,
+  });
+  assert.deepEqual(invalidEncoding, { ok: false, reason: "invalid_response" });
+});
