@@ -45,6 +45,7 @@ GitHub Actions runs the configured backend, browser-script, and Android build ch
 - Strict planner output validation; planner responses explicitly state that execution has not started.
 - Deny-by-default action policy, exact action-digest approvals, expiry, and single-use approval consumption.
 - Core-only PostgreSQL evidence vault for bounded text artifacts, content hashes, actor binding, and immutable retrieval.
+- Resume approval issuance verifies actual vault bytes and actor/ledger provenance before persisting a single-use approval.
 - Android one-time pairing, device-specific token digests, revocation, heartbeat, and a bounded read-only diagnostics queue.
 - Debug Android APK build in CI.
 
