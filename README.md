@@ -44,6 +44,7 @@ GitHub Actions runs the configured backend, browser-script, and Android build ch
 - Planning-only OpenAI-compatible provider adapter with optional configured fallback.
 - Strict planner output validation; planner responses explicitly state that execution has not started.
 - Deny-by-default action policy, exact action-digest approvals, expiry, and single-use approval consumption.
+- Core-only PostgreSQL evidence vault for bounded text artifacts, content hashes, actor binding, and immutable retrieval.
 - Android one-time pairing, device-specific token digests, revocation, heartbeat, and a bounded read-only diagnostics queue.
 - Debug Android APK build in CI.
 
