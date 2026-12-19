@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import { PostgresEvidenceVault } from "./evidence-vault.js";
 
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -11,13 +12,12 @@ export interface IssueResumeApprovalInput {
   actorId: string;
   actionDigest: string;
   payloadDigest: string;
-  verifiedEvidenceDigests: string[];
   issuedAt: string;
   expiresAt: string;
 }
 export type IssueResumeApprovalResult =
   | { issued: true; approvalId: string; expiresAt: string }
-  | { issued: false; reason: "invalid_input" | "ledger_not_resumable" | "decision_not_authorized" | "evidence_set_mismatch" | "approval_already_exists" | "ledger_missing" };
+  | { issued: false; reason: "invalid_input" | "ledger_not_resumable" | "decision_not_authorized" | "evidence_not_verified" | "evidence_set_mismatch" | "approval_already_exists" | "ledger_missing" };
 export interface ConsumeResumeApprovalInput {
   approvalId: string;
   actorId: string;
@@ -38,19 +38,24 @@ type DbApproval = {
  * it never creates a worker command, dispatches, retries, or resumes a mission.
  */
 export class PostgresResumeApprovalStore {
-  constructor(private readonly pool: Pool) {}
+  private readonly evidenceVault: PostgresEvidenceVault;
+  constructor(private readonly pool: Pool) { this.evidenceVault = new PostgresEvidenceVault(pool); }
 
   async issue(input: IssueResumeApprovalInput): Promise<IssueResumeApprovalResult> {
     const issuedAt = Date.parse(input.issuedAt);
     const expiresAt = Date.parse(input.expiresAt);
     if (!UUID.test(input.approvalId) || !UUID.test(input.decisionId) || !UUID.test(input.actorId) ||
         !/^[a-f0-9]{64}$/.test(input.ledgerKey) || !SHA256.test(input.actionDigest) ||
-        !SHA256.test(input.payloadDigest) || !Array.isArray(input.verifiedEvidenceDigests) ||
-        input.verifiedEvidenceDigests.length < 1 || input.verifiedEvidenceDigests.length > 12 ||
-        input.verifiedEvidenceDigests.some((d) => !SHA256.test(d)) ||
-        new Set(input.verifiedEvidenceDigests).size !== input.verifiedEvidenceDigests.length ||
+        !SHA256.test(input.payloadDigest) ||
         !Number.isFinite(issuedAt) || !Number.isFinite(expiresAt) ||
+        issuedAt > Date.now() || expiresAt <= Date.now() ||
         expiresAt <= issuedAt || expiresAt - issuedAt > MAX_TTL_MS) return { issued: false, reason: "invalid_input" };
+
+    const storedEvidence = await this.evidenceVault.loadForDecision({ decisionId: input.decisionId, actorId: input.actorId });
+    if (!storedEvidence.loaded || storedEvidence.ledgerKey !== input.ledgerKey) {
+      return { issued: false, reason: "evidence_not_verified" };
+    }
+    const verifiedEvidenceDigests = storedEvidence.artifacts.map((artifact) => artifact.digest).sort();
 
     const client: PoolClient = await this.pool.connect();
     try {
@@ -79,7 +84,7 @@ export class PostgresResumeApprovalStore {
         `SELECT evidence_digest FROM carlyx_operator_reconciliation_evidence
          WHERE decision_id=$1 ORDER BY evidence_index ASC`, [input.decisionId]);
       const expected = evidence.rows.map((r) => r.evidence_digest).sort();
-      const supplied = [...input.verifiedEvidenceDigests].sort();
+      const supplied = verifiedEvidenceDigests;
       if (expected.length !== supplied.length || expected.some((d, i) => d !== supplied[i])) {
         await client.query("ROLLBACK"); return { issued: false, reason: "evidence_set_mismatch" };
       }
