@@ -67,13 +67,13 @@ export class PostgresEvidenceVault {
     const client: PoolClient = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      const ledger = await client.query<{ status: string; has_result: boolean }>(
-        "SELECT status, (result_payload IS NOT NULL) AS has_result FROM carlyx_worker_command_ledger WHERE ledger_key=$1 FOR SHARE",
+      const ledger = await client.query<{ status: string; has_result: boolean; has_decision: boolean }>(
+        "SELECT status, (result_payload IS NOT NULL) AS has_result, EXISTS (SELECT 1 FROM carlyx_operator_reconciliation_audit WHERE ledger_key=$1) AS has_decision FROM carlyx_worker_command_ledger WHERE ledger_key=$1 FOR SHARE",
         [input.ledgerKey]);
       if (ledger.rowCount !== 1 || !ledger.rows[0]) {
         await client.query("ROLLBACK"); return { saved: false, reason: "ledger_missing" };
       }
-      if ((ledger.rows[0].status !== "reserved" && ledger.rows[0].status !== "accepted") || ledger.rows[0].has_result) {
+      if ((ledger.rows[0].status !== "reserved" && ledger.rows[0].status !== "accepted") || ledger.rows[0].has_result || ledger.rows[0].has_decision) {
         await client.query("ROLLBACK"); return { saved: false, reason: "ledger_not_pending" };
       }
       for (const artifact of prepared.artifacts) {
