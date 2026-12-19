@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'phase-2/**', 'phase-3/**', 'phase-3c/**', 'phase-3d/**', 'phase-3e/**', 'phase-3f/**', 'phase-3g/**', 'phase-3h/**', 'phase-3i/**', 'phase-3j/**', 'phase-3k/**', 'phase-3l/**', 'phase-3m/**', 'phase-3n/**', 'phase-3o/**', 'feature/**', 'phase-1/**']
   pull_request:
-    branches: [main, 'phase-2/**', 'phase-3/**', 'phase-3d/**', 'phase-3e/**', 'phase-3f/**', 'phase-3g/**', 'phase-3h/**', 'phase-3i/**', 'phase-3j/**', 'phase-3k/**', 'phase-3l/**', 'phase-3m/**', 'phase-3n/**', 'feature/**', 'phase-1/**']
+    branches: [main, 'phase-2/**', 'phase-3/**', 'phase-3d/**', 'phase-3e/**', 'phase-3f/**', 'phase-3g/**', 'phase-3h/**', 'phase-3i/**', 'phase-3j/**', 'phase-3k/**', 'phase-3l/**', 'phase-3m/**', 'phase-3n/**', 'phase-3o/**', 'feature/**', 'phase-1/**']
 
 permissions:
   contents: read
@@ -98,4 +98,4 @@ jobs:
       - name: Build TypeScript
         run: npm run build
       - name: Run disposable PostgreSQL integration tests
-        run: node --test dist/workers/postgres-operator-audit.integration.test.js dist/workers/postgres-resume-approval.integration.test.js dist/workers/postgres-evidence-store.integration.test.js
+        run: node --test dist/workers/postgres-operator-audit.integration.test.js dist/workers/postgres-resume-approval.integration.test.js dist/workers/postgres-evidence-store.integration.test.js dist/workers/provenance-approval.integration.test.js
