@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { commandPayloadDigest, validateWorkerCommand, validateWorkerResult, type WorkerCommand } from "./protocol.js";
+import { commandPayloadDigest, stableWorkerPayloadDigest, validateWorkerCommand, validateWorkerResult, type WorkerCommand } from "./protocol.js";
 
 const now = Date.parse("2026-12-18T12:00:00.000Z");
 const command: WorkerCommand = {
@@ -76,6 +76,7 @@ test("canonical payload digests ignore nested object insertion order", () => {
   const left = { ...command, parameters: { nested: { z: 1, a: 2 }, list: [1, 2] } };
   const right = { ...command, parameters: { list: [1, 2], nested: { a: 2, z: 1 } } };
   assert.equal(commandPayloadDigest(left), commandPayloadDigest(right));
+  assert.equal(stableWorkerPayloadDigest(left), stableWorkerPayloadDigest(right));
 });
 
 test("rejects idempotency keys longer than the durable database column", () => {
