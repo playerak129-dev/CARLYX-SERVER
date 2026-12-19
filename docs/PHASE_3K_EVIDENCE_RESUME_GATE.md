@@ -21,8 +21,7 @@ Adds pure Core-side contracts to verify reconciliation evidence bytes and evalua
 This is a pure validation layer only. Even a valid approval returns dispatchAllowed=false. It does not create a new ledger reservation, dispatch, retry, resume, call a worker, or mutate PostgreSQL. Approval replay protection is represented as a trusted input (approvalIdAlreadyUsed) and must be backed by a durable unique constraint/store before any future execution implementation. No migration, production DB access, deployment, or merge is performed.
 
 ## Required before execution is implemented
-1. Implement a trusted evidence adapter with provenance, immutable storage, retention, and access controls.
-2. Persist one-time resume approvals with a unique approval ID and transactionally consume them.
-3. Re-read and lock ledger plus audit rows at approval consumption; recompute all digests server-side.
-4. Create a new idempotent ledger reservation with explicit operator approval and separate policy checks.
-5. Add disposable-PostgreSQL concurrency/replay tests and independent verification before any worker dispatch.
+1. Implement an authoritative source-capture adapter with provenance and privacy classification; the text vault and approval integration are now in place.
+2. Add a controlled operator route for issuing and consuming approvals, with strict session authorization.
+3. Create a new idempotent ledger reservation with explicit operator approval and separate policy checks.
+4. Add independent completion verification before any worker dispatch.
