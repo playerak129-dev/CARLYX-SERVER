@@ -55,7 +55,7 @@ export class PostgresEvidenceStore{
   const result=await this.pool.query<{
    artifact_id:string;decision_id:string;actor_id:string;evidence_digest:string;media_type:string;
    source_kind:EvidenceSourceKind;source_ref:string;content_bytes:Buffer;created_at:Date|string;
-  }>(`SELECT artifact_id,decision_id,actor_id,evidence_digest,media_type,source_kind,source_ref,content_bytes
+  }>(`SELECT artifact_id,decision_id,actor_id,evidence_digest,media_type,source_kind,source_ref,content_bytes,created_at
       FROM carlyx_evidence_artifact WHERE artifact_id=$1 AND decision_id=$2 AND actor_id=$3`,
       [input.artifactId,input.decisionId,input.actorId]);
   const row=result.rows[0];
