@@ -17,6 +17,7 @@ The planner may interpret, ask questions, and propose ordered steps. It cannot g
 - A missing provider configuration disables AI planning cleanly.
 - Provider failure must return a safe planner error. No execution is started.
 - Do not log provider credentials or raw secret-bearing headers.
+- Reject credentials embedded in provider URLs, disable HTTP redirects, and cap provider response bodies at 64 KB before JSON parsing.
 - Live inference remains unverified until an authenticated draft request is deliberately tested against the configured deployment.
 
 Primary configuration: `PLANNER_API_BASE_URL`, `PLANNER_API_KEY`, `PLANNER_MODEL`, optional `PLANNER_PROVIDER_ID`.
@@ -48,6 +49,7 @@ The Phase 1 Python prototype is retained only as a research/reference implementa
 - Strict schema validation, bounded context sanitization, and negative tests.
 - Provider attribution is returned per request so concurrent requests cannot overwrite one another's selected-provider metadata.
 - Planner-draft request rate is bounded for both authenticated UI and API routes.
+- Provider response streaming is capped before parsing to prevent unbounded response-body allocation.
 - Provider-chain behavior and safe failure handling reviewed.
 - TypeScript planner remains the only operational brain.
 - Python prototype remains isolated.
