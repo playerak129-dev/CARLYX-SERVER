@@ -13,6 +13,7 @@ import { AdapterRegistry } from "./adapters/registry.js";
 import { VirtualMasterAdapter } from "./adapters/virtual-master/adapter.js";
 import { OpenAICompatiblePlannerProvider } from "./planner/openai-compatible-provider.js";
 import { FallbackPlannerProvider } from "./planner/fallback-provider.js";
+import { validatePlannerDraft } from "./planner/contracts.js";
 import { PlannerService } from "./planner/service.js";
 import { resolveApprovalExpiry } from "./security/approval-expiry.js";
 import { AgentService } from "./agents/service.js";
@@ -49,7 +50,7 @@ if (plannerFallbackBaseUrl && plannerFallbackApiKey && plannerFallbackModel) {
   plannerProviders.push(new OpenAICompatiblePlannerProvider({ baseUrl: plannerFallbackBaseUrl, apiKey: plannerFallbackApiKey, model: plannerFallbackModel, providerId: process.env.PLANNER_FALLBACK_PROVIDER_ID ?? "fallback" }));
 }
 const planner = plannerProviders.length
-  ? new PlannerService(new FallbackPlannerProvider(plannerProviders))
+  ? new PlannerService(new FallbackPlannerProvider(plannerProviders, validatePlannerDraft))
   : null;
 adapters.register(new VirtualMasterAdapter());
 
