@@ -29,6 +29,8 @@ The TypeScript contract is canonical for operational planner output. It rejects 
 
 Planner input context is sanitized before model handoff: JSON-safe values only, maximum 8 KB serialized size, nesting depth 4, 30 properties per object, 20 entries per array, and 3,000 characters per string. This is a resource and data-shape boundary, not a guarantee that supplied context is trustworthy.
 
+Expensive planner-draft endpoints have a process-local fixed-window limit of 10 requests per minute per authenticated UI operator or API client IP. The limiter is bounded in memory and emits a `Retry-After` header. It is a per-instance abuse guard, not a global quota or billing ceiling; horizontally scaled deployments require a shared limiter for a global limit.
+
 Risk policy:
 - `read_only`: no execution approval flag.
 - `reversible`: explicit approval required.
@@ -45,6 +47,7 @@ The Phase 1 Python prototype is retained only as a research/reference implementa
 
 - Strict schema validation, bounded context sanitization, and negative tests.
 - Provider attribution is returned per request so concurrent requests cannot overwrite one another's selected-provider metadata.
+- Planner-draft request rate is bounded for both authenticated UI and API routes.
 - Provider-chain behavior and safe failure handling reviewed.
 - TypeScript planner remains the only operational brain.
 - Python prototype remains isolated.

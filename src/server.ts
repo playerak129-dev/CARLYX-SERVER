@@ -14,6 +14,7 @@ import { VirtualMasterAdapter } from "./adapters/virtual-master/adapter.js";
 import { OpenAICompatiblePlannerProvider } from "./planner/openai-compatible-provider.js";
 import { FallbackPlannerProvider } from "./planner/fallback-provider.js";
 import { validatePlannerDraft } from "./planner/contracts.js";
+import { FixedWindowRateLimiter } from "./planner/rate-limit.js";
 import { PlannerService } from "./planner/service.js";
 import { resolveApprovalExpiry } from "./security/approval-expiry.js";
 import { AgentService } from "./agents/service.js";
@@ -36,6 +37,7 @@ const operatorAudit = pool ? new PostgresOperatorAuditStore(pool) : null;
 const apiToken = process.env.API_TOKEN;
 const adapters = new AdapterRegistry();
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+const plannerRateLimiter = new FixedWindowRateLimiter(10, 60_000, 10_000);
 const plannerProviders = [];
 const plannerBaseUrl = process.env.PLANNER_API_BASE_URL;
 const plannerApiKey = process.env.PLANNER_API_KEY;
@@ -114,6 +116,11 @@ app.addHook("preHandler", async (request, reply) => {
     if (pathname === "/ui/session") return;
     if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_rejected" });
     if (!hasUiSession(request)) return reply.code(401).send({ error: "ui_session_required" });
+    if (request.method === "POST" && pathname === "/ui/planner/draft") {
+      const operatorId = getUiSessionOperatorId(request) ?? "unknown";
+      const retryAfter = plannerRateLimiter.consume(`ui:${operatorId}`);
+      if (retryAfter !== null) return reply.code(429).header("Retry-After", String(retryAfter)).send({ error: "planner_rate_limited" });
+    }
     if (!pool || !agents || !missions || !repository) {
       const isSafeRead = request.method === "GET" &&
         ["/ui/system", "/ui/missions", "/ui/activity"].includes(pathname);
@@ -137,6 +144,10 @@ app.addHook("preHandler", async (request, reply) => {
   const isAgentCredentialRequest = isPairingRequest || isDeviceCredentialRequest;
   if (!isAgentCredentialRequest && !validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
     return reply.code(401).send({ error: "unauthorized", message: "A valid API bearer token is required." });
+  }
+  if (request.method === "POST" && pathname === "/v1/planner/draft") {
+    const retryAfter = plannerRateLimiter.consume(`api:${request.ip}`);
+    if (retryAfter !== null) return reply.code(429).header("Retry-After", String(retryAfter)).send({ error: "planner_rate_limited" });
   }
   if (!pool || !agents) {
     return reply.code(503).send({ error: "database_unavailable", message: "Agent persistence is not configured." });
