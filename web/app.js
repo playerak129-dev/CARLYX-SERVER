@@ -1,5 +1,5 @@
 const state={missions:[],events:[],agents:[],agentCommands:[],page:"overview"};
-const titles={overview:"Vue générale",missions:"Missions",new:"Nouvelle mission",integrations:"Intégrations",activity:"Activité",settings:"Paramètres"};
+const titles={overview:"Vue générale",missions:"Missions",new:"Nouvelle mission",execution:"Exécution",integrations:"Intégrations",activity:"Activité",settings:"Paramètres"};
 const $=id=>document.getElementById(id);
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),3000)}
 function escapeHTML(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
