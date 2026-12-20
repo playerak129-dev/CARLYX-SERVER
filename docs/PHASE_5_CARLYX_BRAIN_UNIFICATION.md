@@ -27,6 +27,8 @@ Fallback configuration: `PLANNER_FALLBACK_API_BASE_URL`, `PLANNER_FALLBACK_API_K
 
 The TypeScript contract is canonical for operational planner output. It rejects unknown fields at the root and nested levels, bounds question and step counts, validates identifiers, rejects duplicate IDs, validates enum and boolean types, and enforces cross-field readiness rules.
 
+Planner input context is sanitized before model handoff: JSON-safe values only, maximum 8 KB serialized size, nesting depth 4, 30 properties per object, 20 entries per array, and 3,000 characters per string. This is a resource and data-shape boundary, not a guarantee that supplied context is trustworthy.
+
 Risk policy:
 - `read_only`: no execution approval flag.
 - `reversible`: explicit approval required.
@@ -41,7 +43,8 @@ The Phase 1 Python prototype is retained only as a research/reference implementa
 
 ## Completion gates
 
-- Strict schema validation and negative tests.
+- Strict schema validation, bounded context sanitization, and negative tests.
+- Provider attribution is returned per request so concurrent requests cannot overwrite one another's selected-provider metadata.
 - Provider-chain behavior and safe failure handling reviewed.
 - TypeScript planner remains the only operational brain.
 - Python prototype remains isolated.

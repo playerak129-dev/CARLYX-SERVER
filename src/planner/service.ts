@@ -6,7 +6,10 @@ export class PlannerService {
       throw new Error("Goal must contain between 3 and 10000 characters.");
     }
     const context = validatePlannerContext(input.context);
-    const raw = await this.provider.draft({ goal: input.goal.trim(), context });
-    return { provider: this.provider.providerId, draft: validatePlannerDraft(raw) };
+    const safeInput = { goal: input.goal.trim(), context };
+    const result = this.provider.draftWithMetadata
+      ? await this.provider.draftWithMetadata(safeInput)
+      : { output: await this.provider.draft(safeInput), providerId: this.provider.providerId };
+    return { provider: result.providerId, draft: validatePlannerDraft(result.output) };
   }
 }

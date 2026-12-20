@@ -27,6 +27,7 @@ export interface PlannerInput {
 export interface PlannerProvider {
   readonly providerId: string;
   draft(input: PlannerInput): Promise<unknown>;
+  draftWithMetadata?(input: PlannerInput): Promise<{ output: unknown; providerId: string }>;
 }
 export class PlannerOutputError extends Error {
   constructor(message: string) { super(message); this.name = "PlannerOutputError"; }

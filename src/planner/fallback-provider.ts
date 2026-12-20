@@ -1,9 +1,8 @@
 import type { PlannerInput, PlannerProvider } from "./contracts.js";
 
-/** Tries providers in order and validates each result before accepting it. */
+/** Tries providers in order and returns attribution per request (no shared mutable provider state). */
 export class FallbackPlannerProvider implements PlannerProvider {
-  private lastSuccessfulProviderId: string | null = null;
-  get providerId(): string { return this.lastSuccessfulProviderId ?? "fallback-chain"; }
+  readonly providerId = "fallback-chain";
 
   constructor(
     private readonly providers: PlannerProvider[],
@@ -13,13 +12,17 @@ export class FallbackPlannerProvider implements PlannerProvider {
   }
 
   async draft(input: PlannerInput): Promise<unknown> {
+    const result = await this.draftWithMetadata(input);
+    return result.output;
+  }
+
+  async draftWithMetadata(input: PlannerInput): Promise<{ output: unknown; providerId: string }> {
     const failures: string[] = [];
     for (const provider of this.providers) {
       try {
         const raw = await provider.draft(input);
         const validated = this.validate(raw);
-        this.lastSuccessfulProviderId = provider.providerId;
-        return validated;
+        return { output: validated, providerId: provider.providerId };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unknown provider failure";
         failures.push(`${provider.providerId}: ${message.slice(0, 240)}`);
