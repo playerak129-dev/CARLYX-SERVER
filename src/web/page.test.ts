@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 test("CARLYX prototype exposes the complete workspace navigation", async () => {
   const html = await readFile(join(process.cwd(), "web", "index.html"), "utf8");
-  for (const page of ["overview", "missions", "new", "integrations", "activity", "settings"]) {
+  for (const page of ["overview", "missions", "new", "execution", "integrations", "activity", "settings"]) {
     assert.match(html, new RegExp('id="page-' + page + '"'));
   }
   assert.match(html, /mission-form/);
@@ -100,4 +100,15 @@ test("CARLYX UI planner constrains user context and never starts execution", asy
   assert.match(route, /maxLength: 1000/);
   assert.match(route, /executionStarted: false/);
   assert.match(route, /planner_provider_failed/);
+});
+
+
+test("CARLYX exposes a read-only execution control workspace without enabling external actions", async () => {
+  const html = await readFile(join(process.cwd(), "web", "index.html"), "utf8");
+  const script = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
+  assert.match(html, /id="page-execution"/);
+  assert.match(html, /Execution Control/);
+  assert.match(html, /Aucune commande ne peut être lancée depuis cet écran/);
+  assert.match(html, /Virtual Master/);
+  assert.match(script, /execution:"Exécution"/);
 });
