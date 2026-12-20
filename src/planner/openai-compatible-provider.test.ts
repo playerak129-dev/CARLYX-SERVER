@@ -15,7 +15,7 @@ const config = { baseUrl: "https://planner.example/v1", apiKey: "test-token", mo
 test("provider parses a bounded OpenAI-compatible JSON response", async () => {
   const originalFetch = globalThis.fetch;
   let redirectMode: RequestRedirect | undefined;
-  globalThis.fetch = (async (_input, init) => {
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     redirectMode = init?.redirect;
     return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(validDraft) } }] }), {
       status: 200, headers: { "content-type": "application/json" },
@@ -32,7 +32,7 @@ test("provider parses a bounded OpenAI-compatible JSON response", async () => {
 
 test("provider rejects oversized streamed responses before JSON parsing", async () => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () => new Response(new ReadableStream({
+  globalThis.fetch = (async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(new ReadableStream({
     start(controller) {
       controller.enqueue(new Uint8Array(40 * 1024));
       controller.enqueue(new Uint8Array(30 * 1024));
