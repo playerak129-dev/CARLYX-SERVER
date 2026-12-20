@@ -16,6 +16,7 @@
 <aside class="side"><div class="brand">CARL<span>YX</span></div><div><div class="side-label">ESPACE DE TRAVAIL</div><nav class="nav" aria-label="Navigation principale">
 <button class="active" data-page="overview"><span class="ico">⌂</span><span class="label">Vue générale</span></button>
 <button data-page="missions"><span class="ico">◈</span><span class="label">Missions</span></button>
+<button data-page="execution"><span class="ico">▷</span><span class="label">Exécution</span></button>
 <button data-page="new"><span class="ico">＋</span><span class="label">Nouvelle mission</span></button>
 <button data-page="integrations"><span class="ico">⌘</span><span class="label">Intégrations</span></button>
 <button data-page="activity"><span class="ico">◷</span><span class="label">Activité</span></button>
@@ -49,6 +50,23 @@
 <div id="agent-pairing-result" class="notice" style="display:none" aria-live="polite"></div>
 <div><h3 style="font-size:13px;margin:8px 0">Appareils associés</h3><div class="list" id="agent-device-list"><div class="empty">Chargement des appareils…</div></div><h3 style="font-size:13px;margin:18px 0 8px">Commandes récentes</h3><div class="list" id="agent-command-list"><div class="empty">Aucune commande.</div></div></div>
 </div></div><div class="notice" style="max-width:850px">L'agent peut recevoir une commande de diagnostic en lecture seule et renvoyer son résultat. Aucune commande libre, injection de saisie, exécution shell ou commande Virtual Master n'est autorisée.</div><div class="notice" style="max-width:850px">Les jetons d'appareil sont stockés chiffrés localement et vérifiés côté serveur. Les autorisations sont limitées aux scopes attribués à chaque appareil. Ne partagez jamais le code d'association.</div></section>
+<section class="page" id="page-execution"><div class="heading"><div><div class="eyebrow">EXECUTION CONTROL</div><h1>Interface d’exécution.</h1><p>Le point de jonction entre CARLYX BRAIN, CORE et les environnements capables d’agir. Cette interface expose les capacités sans lancer d’action externe.</p></div><span class="tag amber">Mode sécurisé · Observation</span></div>
+<div class="grid" style="max-width:900px">
+<div class="card"><div class="card-head"><h2>Chaîne de contrôle</h2><span class="tag green">Architecture définie</span></div><div class="list">
+<div class="integration"><div><b>1. CARLYX BRAIN</b><small>Comprend la demande et prépare le plan.</small></div><span class="tag green">Planification</span></div>
+<div class="integration"><div><b>2. CARLYX CORE</b><small>Vérifie l’identité, les capacités, le risque et l’approbation.</small></div><span class="tag green">Autorité</span></div>
+<div class="integration"><div><b>3. Execution Interface</b><small>Convertit uniquement une action autorisée en commande bornée.</small></div><span class="tag blue">Contrat existant</span></div>
+<div class="integration"><div><b>4. Environment Adapter</b><small>Transmet la commande à l’environnement compatible.</small></div><span class="tag amber">Connexion à finaliser</span></div>
+<div class="integration"><div><b>5. Verification & Evidence</b><small>Contrôle le résultat avant de déclarer la mission terminée.</small></div><span class="tag blue">Socle existant</span></div>
+</div></div>
+<div class="card"><div class="card-head"><h2>Environnements</h2><span class="tag">Aucune action lancée</span></div>
+<div class="integration"><div><b>Navigateur</b><small>Worker navigateur et politique de commandes en place ; intégration bout en bout à valider.</small></div><span class="tag amber">À intégrer</span></div>
+<div class="integration" style="margin-top:9px"><div><b>Android physique</b><small>Agent et passerelle présents ; périmètre de commandes limité.</small></div><span class="tag blue">Prototype</span></div>
+<div class="integration" style="margin-top:9px"><div><b>Virtual Master</b><small>Adaptateur fail-closed ; canal de contrôle non vérifié.</small></div><span class="tag amber">Facultatif</span></div>
+<div class="notice">Aucune commande ne peut être lancée depuis cet écran. L’activation exigera une approbation liée au contenu exact de l’action, un exécutant authentifié et une vérification indépendante.</div>
+</div>
+<div class="card"><h2>Règles d’exécution</h2><p class="small muted">Refus par défaut des commandes inconnues · Identifiant d’idempotence · Approbation à usage unique · Checkpoint avant/après action · Réconciliation après interruption · Preuve indépendante avant succès.</p></div>
+</div></section>
 <section class="page" id="page-activity"><div class="heading"><div><div class="eyebrow">JOURNAL</div><h1>Activité récente.</h1><p>Historique des événements enregistrés sur le serveur.</p></div></div><div class="list" id="activity-list"><div class="empty">Aucune activité pour le moment.</div></div></section>
 <section class="page" id="page-settings"><div class="heading"><div><div class="eyebrow">CONFIGURATION</div><h1>Paramètres du prototype.</h1><p>Les règles de contrôle qui encadrent CARLYX.</p></div></div><div class="grid" style="max-width:850px">
 <div class="card"><h2>Mode de fonctionnement</h2><p class="muted small">Prototype Web • Données Neon • Exécution externe désactivée</p></div>
@@ -58,7 +76,7 @@
 </div></section>
 </main>
 </div>
-<nav class="mobilebar" aria-label="Navigation mobile"><button class="active" data-page="overview"><span>⌂</span>Accueil</button><button data-page="missions"><span>◈</span>Missions</button><button data-page="new"><span>＋</span>Créer</button><button data-page="integrations"><span>⌘</span>Outils</button><button data-page="settings"><span>⚙</span>Réglages</button></nav>
+<nav class="mobilebar" aria-label="Navigation mobile"><button class="active" data-page="overview"><span>⌂</span>Accueil</button><button data-page="missions"><span>◈</span>Missions</button><button data-page="execution"><span>▷</span>Exécution</button><button data-page="new"><span>＋</span>Créer</button><button data-page="integrations"><span>⌘</span>Outils</button><button data-page="settings"><span>⚙</span>Réglages</button></nav>
 <div class="gate open" id="access-gate" role="dialog" aria-modal="true" aria-labelledby="gate-title"><div class="gate-box"><div class="eyebrow">CARLYX OPERATOR ACCESS</div><h2 id="gate-title">Accès sécurisé.</h2><p>Ce prototype est protégé par une clé d'accès unique. La clé n'est jamais conservée dans le navigateur : elle sert uniquement à ouvrir une session sécurisée.</p><form id="access-form"><label class="small" for="access-key">Clé d'accès opérateur</label><input id="access-key" type="password" autocomplete="current-password" required minlength="24" placeholder="Saisir la clé d'accès"><button class="btn" type="submit" style="width:100%">Déverrouiller CARLYX</button><div class="gate-error" id="gate-error" role="alert"></div></form><p class="small">Session privée, cookie HttpOnly, durée maximale de 8 heures.</p></div></div><div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/app.js" defer></script>
 </body></html>
