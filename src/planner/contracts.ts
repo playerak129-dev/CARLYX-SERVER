@@ -67,6 +67,52 @@ function assertUniqueIds(ids: string[], field: string): void {
   if (new Set(ids).size !== ids.length) throw new PlannerOutputError(`Duplicate planner identifiers: ${field}`);
 }
 
+/** Accepts only small, JSON-safe context objects before they reach an external model. */
+export function validatePlannerContext(value: unknown): Record<string, unknown> | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new PlannerOutputError("Planner context must be an object.");
+  }
+  const visit = (item: unknown, depth: number): unknown => {
+    if (depth > 4) throw new PlannerOutputError("Planner context nesting is too deep.");
+    if (item === null || typeof item === "boolean") return item;
+    if (typeof item === "string") {
+      if (item.length > 3000) throw new PlannerOutputError("Planner context string is too long.");
+      return item;
+    }
+    if (typeof item === "number") {
+      if (!Number.isFinite(item)) throw new PlannerOutputError("Planner context contains an invalid number.");
+      return item;
+    }
+    if (Array.isArray(item)) {
+      if (item.length > 20) throw new PlannerOutputError("Planner context array is too large.");
+      return item.map(entry => visit(entry, depth + 1));
+    }
+    if (typeof item === "object") {
+      const prototype = Object.getPrototypeOf(item);
+      if (prototype !== Object.prototype && prototype !== null) {
+        throw new PlannerOutputError("Planner context contains an unsupported object.");
+      }
+      const entries = Object.entries(item as Record<string, unknown>);
+      if (entries.length > 30) throw new PlannerOutputError("Planner context object has too many fields.");
+      const clean: Record<string, unknown> = {};
+      for (const [key, entry] of entries) {
+        if (key === "__proto__" || key === "prototype" || key === "constructor") {
+          throw new PlannerOutputError("Planner context contains a forbidden key.");
+        }
+        clean[key] = visit(entry, depth + 1);
+      }
+      return clean;
+    }
+    throw new PlannerOutputError("Planner context contains a non-JSON value.");
+  };
+  const clean = visit(value, 0) as Record<string, unknown>;
+  if (new TextEncoder().encode(JSON.stringify(clean)).byteLength > 8192) {
+    throw new PlannerOutputError("Planner context exceeds the 8 KB limit.");
+  }
+  return clean;
+}
+
 export function validatePlannerDraft(value: unknown): PlannerDraft {
   const raw = record(value, "draft", ROOT_KEYS);
   if (!Array.isArray(raw.questions) || raw.questions.length > 4) {
