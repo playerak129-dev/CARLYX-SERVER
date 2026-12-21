@@ -47,7 +47,7 @@ export class MissionRunner {
       try {
         const approvedAction: ApprovedAction = { actionId: action.id, missionId: plan.missionId, ...(approvalId ? { approvalId } : {}), actionDigest: action.digest, command: action.command, parameters: action.parameters, idempotencyKey: action.idempotencyKey };
         const execution = await adapter.execute(approvedAction);
-        const verification = await this.verifier.verify({ action, adapterId, accepted: execution.accepted });
+        const verification = await this.verifier.verify({ action, adapterId, accepted: execution.accepted, ...(execution.evidence ? { workerEvidence: execution.evidence } : {}) });
         if (!execution.accepted || !verification.verified) {
           const reason = verification.reason ?? execution.reason ?? "Execution outcome could not be verified.";
           await this.save(plan.missionId, action.id, "failed", attempts, reason);
