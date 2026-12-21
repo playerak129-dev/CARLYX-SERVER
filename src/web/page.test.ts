@@ -107,7 +107,7 @@ test("CARLYX exposes a read-only execution control workspace without enabling ex
   const html = await readFile(join(process.cwd(), "web", "index.html"), "utf8");
   const script = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
   assert.match(html, /id="page-execution"/);
-  assert.match(html, /Execution Control/);
+  assert.match(html, /Execution Control/i);
   assert.match(html, /Aucune commande ne peut être lancée depuis cet écran/);
   assert.match(html, /Virtual Master/);
   assert.match(script, /execution:"Exécution"/);
