@@ -26,3 +26,16 @@
 
 ## Current limitation
 The runner is an orchestration core, not a fully autonomous production executor. A production CheckpointStore, planner provider, verification integrations, rate limits, mission-level budgets, and authenticated Android agent gateway must be connected before enabling real-world actions. Virtual Master remains fail-closed until its control channel is verified.
+
+
+## Browser worker bridge (Phase 5)
+
+BrowserWorkerAdapter is the Core-side adapter for the currently supported browser action:
+- A Core-approved navigate action is mapped to the worker's narrow browser.extract_text capability.
+- Worker selection is deterministic and requires a fresh heartbeat plus the browser.read scope.
+- The endpoint is supplied by trusted server configuration and must pass the transport host allowlist.
+- A durable command ledger reservation is acquired before network I/O. A duplicate reservation is rejected; uncertain timeouts are never automatically retried.
+- The adapter accepts only a terminal completed result with bounded evidence. An accepted acknowledgement is not completion.
+- Worker evidence is forwarded to the independent ActionVerifier; the runner still records success only when verification returns true.
+
+The adapter is dependency-injected and covered by fake-worker tests. It is not yet registered in the production server bootstrap: worker registry persistence, per-worker transport configuration, production Postgres ledger wiring, and a concrete independent verifier must be connected before live browser execution is enabled. This change does not enable arbitrary browser clicks, form submissions, downloads, publishing, or shell access.
