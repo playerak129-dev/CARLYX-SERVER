@@ -23,7 +23,8 @@ test("rejects scope escalation, mismatched environment and unsafe endpoints", as
   await assert.rejects(registry.provision({kind:"browser",environment:"android_device",scopes:[]}),/worker_provision_input_invalid/);
   await assert.rejects(registry.provision({kind:"browser",environment:"browser",scopes:[],endpoint:"http://worker.example.com/internal/execute"}),/worker_endpoint_unsafe/);
   for (const endpoint of ["https://127.0.0.1/internal/execute","https://2130706433/internal/execute","https://[::1]/internal/execute","https://localhost./internal/execute"]) {
-    await assert.rejects(registry.provision({kind:"browser",environment:"browser",scopes:[],endpoint}),/worker_endpoint_unsafe/);\n  }
+    await assert.rejects(registry.provision({kind:"browser",environment:"browser",scopes:[],endpoint}),/worker_endpoint_unsafe/);
+  }
 });
 
 test("authenticates only opaque tokens and maps heartbeat metadata", async () => {
