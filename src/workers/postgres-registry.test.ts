@@ -12,9 +12,9 @@ test("provisions a browser worker with a one-time opaque credential and stores o
   const result = await registry.provision({ kind:"browser", environment:"browser", scopes:["browser.read"], endpoint:"https://worker.example.com/internal/execute" });
   assert.match(result.token,/^[A-Za-z0-9_-]{43}$/);
   assert.equal(result.worker.id,row.id);
-  assert.equal(pool.calls[0]!.values[5],"https://worker.example.com/internal/execute");
-  assert.notEqual(pool.calls[0]!.values[6],result.token);
-  assert.match(String(pool.calls[0]!.values[6]),/^[a-f0-9]{64}$/);
+  assert.equal(pool.calls[0]!.values[4],"https://worker.example.com/internal/execute");
+  assert.notEqual(pool.calls[0]!.values[5],result.token);
+  assert.match(String(pool.calls[0]!.values[5]),/^[a-f0-9]{64}$/);
 });
 
 test("rejects scope escalation, mismatched environment and unsafe endpoints", async () => {
