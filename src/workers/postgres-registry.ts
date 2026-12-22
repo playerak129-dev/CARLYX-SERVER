@@ -14,10 +14,14 @@ function validateEndpoint(value: unknown, kind: WorkerKind): string | null {
   if (kind !== "browser" || typeof value !== "string" || value.length > 2048) throw new Error("worker_endpoint_invalid");
   let url: URL;
   try { url = new URL(value); } catch { throw new Error("worker_endpoint_invalid"); }
-  if (url.protocol !== "https:" || !url.hostname || url.username || url.password ||
+  const host = url.hostname.toLowerCase().replace(/\\.$/, "");
+  const ipv4Parts = host.split(".");
+  const isIpv4 = ipv4Parts.length === 4 && ipv4Parts.every(part => /^[0-9]{1,3}$/.test(part) && Number(part) <= 255);
+  if (url.protocol !== "https:" || !host || url.username || url.password ||
       (url.port !== "" && url.port !== "443") || url.search || url.hash ||
-      url.pathname !== "/internal/execute" || url.hostname === "localhost" ||
-      url.hostname.endsWith(".local") || /^\\d+(?:\\.\\d+){3}$/.test(url.hostname) || url.hostname.includes(":")) {
+      url.pathname !== "/internal/execute" || host === "localhost" ||
+      host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") ||
+      host.endsWith(".test") || host.endsWith(".invalid") || isIpv4 || host.includes(":")) {
     throw new Error("worker_endpoint_unsafe");
   }
   return url.toString();
