@@ -14,7 +14,7 @@ function validateEndpoint(value: unknown, kind: WorkerKind): string | null {
   if (kind !== "browser" || typeof value !== "string" || value.length > 2048) throw new Error("worker_endpoint_invalid");
   let url: URL;
   try { url = new URL(value); } catch { throw new Error("worker_endpoint_invalid"); }
-  const host = url.hostname.toLowerCase().replace(/\\.$/, "");
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
   const ipv4Parts = host.split(".");
   const isIpv4 = ipv4Parts.length === 4 && ipv4Parts.every(part => /^[0-9]{1,3}$/.test(part) && Number(part) <= 255);
   if (url.protocol !== "https:" || !host || url.username || url.password ||
