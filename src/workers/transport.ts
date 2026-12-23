@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { validateWorkerResult, type WorkerCommand, type WorkerResult } from "./protocol.js";
 
 export interface WorkerTransportConfig {
@@ -14,6 +15,20 @@ export type WorkerTransportOutcome =
   | { ok: false; reason: "invalid_configuration" | "timeout" | "network_error" | "http_error" | "redirect_blocked" | "response_too_large" | "invalid_response" };
 
 const MAX_RESPONSE_BYTES = 8_192;
+
+function isSafePublicHostname(host: string): boolean {
+  const normalized = host.toLowerCase().replace(/\\.$/, "");
+  const ipCandidate = normalized.replace(/^\\[|\\]$/g, "");
+  if (!normalized || isIP(ipCandidate) !== 0 || normalized === "localhost" ||
+      normalized.endsWith(".localhost") || normalized.endsWith(".local") ||
+      normalized.endsWith(".internal") || normalized.endsWith(".home") ||
+      normalized.endsWith(".lan")) return false;
+  const labels = normalized.split(".");
+  return labels.length >= 2 && labels.every(label =>
+    label.length >= 1 && label.length <= 63 &&
+    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label)
+  );
+}
 
 function validateEndpoint(raw: string, allowedHosts: readonly string[]): URL | null {
   try {
