@@ -15,3 +15,8 @@ Provisioning contract
 Activation boundary
 -------------------
 This class is not wired into HTTP routes or the production Browser Adapter. Outbound transport credentials must come from a separate trusted secret resolver; they must not be stored in plaintext in carlyx_workers. Network-level egress restrictions and DNS/IP validation at connection time are still required to mitigate DNS rebinding and private-network access. Apply db/schema/worker_registry.sql only through a reviewed migration after staging validation and explicit approval.
+
+
+## Outbound worker endpoint hardening
+
+The transport applies defense-in-depth hostname validation before sending: HTTPS only, exact provisioned hostname allowlist, valid DNS labels, and rejection of IP literals and common local-only suffixes. This is not DNS-rebinding protection. Production activation still requires connection-time DNS resolution and IP-range enforcement (including IPv4-mapped IPv6 and redirects), ideally at the egress proxy/firewall or through a pinned transport. A hostname check alone must never be treated as sufficient network isolation.
