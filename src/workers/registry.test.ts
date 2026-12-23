@@ -21,3 +21,28 @@ test("rejects stale, revoked and wrong-environment workers", () => {
   const revoked = [{ ...workers[0]!, state: "revoked" as const }];
   assert.deepEqual(selectWorkerTarget(revoked, { environment: "browser", requiredScopes: [] }, now), { selected: false, reason: "worker_not_healthy" });
 });
+
+test("rejects heartbeats too far in the future and accepts bounded clock skew", () => {
+  const base = workers[0]!;
+  const tooFarAhead = [{ ...base, lastSeenAt: new Date(now + 30_001).toISOString() }];
+  assert.deepEqual(selectWorkerTarget(tooFarAhead, {
+    environment: "browser", requiredScopes: ["browser:inspect"],
+  }, now), { selected: false, reason: "worker_not_healthy" });
+
+  const slightSkew = [{ ...base, lastSeenAt: new Date(now + 30_000).toISOString() }];
+  const result = selectWorkerTarget(slightSkew, {
+    environment: "browser", requiredScopes: ["browser:inspect"],
+  }, now);
+  assert.equal(result.selected, true);
+});
+
+test("requires every requested scope and never crosses worker environments", () => {
+  assert.deepEqual(selectWorkerTarget(workers, {
+    environment: "browser", requiredScopes: ["browser:inspect", "browser:publish"],
+  }, now), { selected: false, reason: "missing_scope" });
+
+  const android = [{ ...workers[0]!, kind: "android" as const, environment: "android_virtual" as const }];
+  assert.deepEqual(selectWorkerTarget(android, {
+    environment: "browser", requiredScopes: [],
+  }, now), { selected: false, reason: "no_matching_worker" });
+});
