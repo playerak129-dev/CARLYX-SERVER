@@ -20,3 +20,7 @@ This class is not wired into HTTP routes or the production Browser Adapter. Outb
 ## Outbound worker endpoint hardening
 
 The transport applies defense-in-depth hostname validation before sending: HTTPS only, exact provisioned hostname allowlist, valid DNS labels, and rejection of IP literals and common local-only suffixes. This is not DNS-rebinding protection. Production activation still requires connection-time DNS resolution and IP-range enforcement (including IPv4-mapped IPv6 and redirects), ideally at the egress proxy/firewall or through a pinned transport. A hostname check alone must never be treated as sufficient network isolation.
+
+## Server heartbeat boundary
+
+The Core exposes only an opt-in authenticated heartbeat route: POST /v1/workers/:id/heartbeat. It accepts the worker's opaque bearer credential, verifies that the credential belongs to the path worker ID, and updates the server-side heartbeat timestamp. Set WORKER_HEARTBEATS_ENABLED=true only after the reviewed worker registry schema has been applied to a staging database. The default is disabled. There is no public provisioning route, worker task-polling route, or execution activation in this integration. Heartbeat authentication does not establish that a worker is independently trustworthy and must not be used as execution authorization.
