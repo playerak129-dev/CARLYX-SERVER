@@ -23,3 +23,12 @@ The transport applies defense-in-depth hostname validation before sending: HTTPS
 ## Server heartbeat boundary
 
 The Core exposes only an opt-in authenticated heartbeat route: POST /v1/workers/:id/heartbeat. It accepts the worker's opaque bearer credential, verifies that the credential belongs to the path worker ID, and updates the server-side heartbeat timestamp. Set WORKER_HEARTBEATS_ENABLED=true only after the reviewed worker registry schema has been applied to a staging database. The default is disabled. There is no public provisioning route, worker task-polling route, or execution activation in this integration. Heartbeat authentication does not establish that a worker is independently trustworthy and must not be used as execution authorization.
+
+## Dispatch orchestration boundary
+
+`WorkerDispatchService` coordinates Core-side dispatch preparation, durable idempotency reservation, trusted transport-configuration resolution, one outbound request, and terminal-result persistence. It is dependency-injected and is not mounted as an HTTP route. Its caller must supply an action produced by Core's authorization and approval path; planner output is not a valid authority.
+
+The durable reservation is committed before transport resolution and network I/O. Duplicate reservations do not trigger another send. A missing transport configuration or uncertain transport failure leaves the reservation pending for operator reconciliation; the service never retries automatically. A worker's `accepted` acknowledgement is not a completed result. The service reports it as an acknowledgement without recording success. Terminal results are successful only when the ledger confirms persistence.
+
+Before production wiring, Core still needs a reviewed action-to-dispatch integration, a trusted secret resolver, connection-time DNS/IP enforcement or isolated egress, and staging tests against the reviewed database schema. No worker dispatch route, automatic execution loop, production migration, or deployment is enabled by this service.
+
