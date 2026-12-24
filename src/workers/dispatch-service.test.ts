@@ -37,7 +37,6 @@ function result(command: WorkerCommand, status: WorkerResult["status"] = "comple
 function harness(options: {
   reserveAccepted?: boolean;
   config?: WorkerTransportConfig | null;
-  transport?: { ok: true; result: WorkerResult } | { ok: false; reason: "timeout" | "network_error" | "invalid_configuration" | "http_error" | "redirect_blocked" | "response_too_large" | "invalid_response" };
   recordResult?: boolean;
 } = {}) {
   const calls = { reserve: 0, resolve: 0, send: 0, record: 0 };
@@ -59,7 +58,7 @@ function harness(options: {
     resolveTransport: async () => { calls.resolve++; return options.config === undefined ? config : options.config; },
     send: async command => {
       calls.send++;
-      return options.transport ?? { ok: true as const, result: result(command) };
+      return { ok: true as const, result: result(command) };
     },
     now: () => now,
   });
@@ -88,15 +87,24 @@ test("does not send when trusted worker transport configuration is unavailable",
 });
 
 test("keeps uncertain transport failures reserved for reconciliation without retry", async () => {
-  const { service, calls } = harness({ transport: { ok: false, reason: "timeout" } });
+  const calls = { reserve: 0, resolve: 0, send: 0, record: 0 };
+  const service = new WorkerDispatchService({
+    listWorkers: async () => [worker],
+    ledger: {
+      async reserve() { calls.reserve++; return { accepted: true as const, key: "b".repeat(64), payloadDigest: "sha256:" + "c".repeat(64) }; },
+      async recordResult() { calls.record++; return true; },
+    },
+    resolveTransport: async () => { calls.resolve++; return config; },
+    send: async () => { calls.send++; return { ok: false as const, reason: "timeout" as const }; },
+    now: () => now,
+  });
   const outcome = await service.dispatch(action);
   assert.equal(outcome.status, "transport_failed");
   assert.deepEqual(calls, { reserve: 1, resolve: 1, send: 1, record: 0 });
 });
 
 test("treats accepted acknowledgements as non-terminal", async () => {
-  const { service, calls } = harness({ transport: { ok: true, result: result as never } });
-  // Replace the injected sender so its result carries the actual command identity.
+  const calls = { record: 0 };
   const serviceWithAck = new WorkerDispatchService({
     listWorkers: async () => [worker],
     ledger: {
