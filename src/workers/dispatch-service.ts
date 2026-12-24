@@ -5,7 +5,7 @@ import { sendWorkerCommand, type WorkerTransportConfig, type WorkerTransportOutc
 
 export type DispatchServiceOutcome =
   | { status: "not_dispatchable"; decision: Exclude<DispatchDecision, { dispatchable: true }> }
-  | { status: "already_reserved" | "idempotency_conflict"; ledgerKey: string }
+  | { status: "already_reserved" | "idempotency_conflict" }
   | { status: "worker_configuration_unavailable"; workerId: string; ledgerKey: string }
   | { status: "transport_failed"; workerId: string; ledgerKey: string; reason: Exclude<WorkerTransportOutcome, { ok: true }>["reason"] }
   | { status: "result_recorded"; workerId: string; ledgerKey: string; resultStatus: "completed" | "failed" | "needs_user" }
@@ -36,7 +36,7 @@ export class WorkerDispatchService {
 
     const reservation = await this.dependencies.ledger.reserve(decision.command);
     if (!reservation.accepted) {
-      return { status: reservation.reason, ledgerKey: "unavailable" };
+      return { status: reservation.reason };
     }
 
     // Resolve secrets only after Core selection and durable idempotency reservation.
