@@ -53,7 +53,10 @@ export class WorkerDispatchService {
       return { status: "transport_failed", workerId: decision.worker.id, ledgerKey: reservation.key, reason: outcome.reason };
     }
     if (outcome.result.status === "accepted") {
-      return { status: "acknowledged", workerId: decision.worker.id, ledgerKey: reservation.key };
+      const recorded = await this.dependencies.ledger.recordAccepted(reservation.key, outcome.result);
+      return recorded
+        ? { status: "acknowledged", workerId: decision.worker.id, ledgerKey: reservation.key }
+        : { status: "result_not_recorded", workerId: decision.worker.id, ledgerKey: reservation.key };
     }
     const recorded = await this.dependencies.ledger.recordResult(reservation.key, outcome.result);
     return recorded
