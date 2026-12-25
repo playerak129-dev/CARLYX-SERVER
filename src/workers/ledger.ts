@@ -29,7 +29,7 @@ export class InMemoryCommandLedger implements CommandLedger {
   private readonly entries = new Map<string, Entry>();
 
   private keyFor(command: WorkerCommand): string {
-    return JSON.stringify([command.workerId, command.missionId, command.actionId, command.idempotencyKey]);
+    return JSON.stringify([command.missionId, command.actionId, command.idempotencyKey]);
   }
 
   async reserve(command: WorkerCommand): Promise<Reservation> {
