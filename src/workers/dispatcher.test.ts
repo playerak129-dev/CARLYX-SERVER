@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { prepareWorkerDispatch } from "./dispatcher.js";
+import { issueCoreAuthorizationProof } from "../engine/authorization-capability.js";
 import type { RegisteredWorker } from "./registry.js";
 
 const now = Date.parse("2026-12-18T20:00:00.000Z");
@@ -13,11 +14,11 @@ const worker: RegisteredWorker = {
   lastSeenAt: new Date(now).toISOString(),
 };
 const action = {
-  authorizationState: "approved" as const,
   missionId: "123e4567-e89b-42d3-a456-426614174001",
   actionId: "123e4567-e89b-42d3-a456-426614174002",
   actionDigest: "sha256:" + "a".repeat(64),
   idempotencyKey: "mission-action-1",
+  authorizationProof: issueCoreAuthorizationProof({ missionId: "123e4567-e89b-42d3-a456-426614174001", actionId: "123e4567-e89b-42d3-a456-426614174002", actionDigest: "sha256:" + "a".repeat(64), idempotencyKey: "mission-action-1" }),
   environment: "browser" as const,
   command: "browser.extract_text" as const,
   parameters: { url: "https://docs.example.test/" },
@@ -34,7 +35,7 @@ test("prepares a short-lived command for a healthy scoped worker", () => {
 });
 
 test("rejects actions that have not passed Core authorization", () => {
-  const result = prepareWorkerDispatch({ ...action, authorizationState: "pending" } as never, [worker], now);
+  const result = prepareWorkerDispatch({ ...action, authorizationProof: Object.freeze({}) }, [worker], now);
   assert.deepEqual(result, { dispatchable: false, reason: "action_not_authorized" });
 });
 
@@ -51,4 +52,11 @@ test("does not dispatch without a worker holding the required scope", () => {
 test("rejects unsupported command names", () => {
   const result = prepareWorkerDispatch({ ...action, command: "browser.click" } as never, [worker], now);
   assert.deepEqual(result, { dispatchable: false, reason: "command_not_supported" });
+});
+
+
+test("rejects a structurally approved action without a Core-issued proof", () => {
+  const { authorizationProof: _proof, ...untrusted } = action;
+  const result = prepareWorkerDispatch({ ...untrusted, authorizationState: "approved" } as never, [worker], now);
+  assert.deepEqual(result, { dispatchable: false, reason: "action_not_authorized" });
 });
