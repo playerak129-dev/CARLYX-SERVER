@@ -38,14 +38,19 @@ function harness(options: {
   reserveAccepted?: boolean;
   config?: WorkerTransportConfig | null;
   recordResult?: boolean;
+  recordAccepted?: boolean;
 } = {}) {
-  const calls = { reserve: 0, resolve: 0, send: 0, record: 0 };
+  const calls = { reserve: 0, resolve: 0, send: 0, record: 0, accepted: 0 };
   const ledger = {
     async reserve(_command: WorkerCommand) {
       calls.reserve++;
       return options.reserveAccepted === false
         ? { accepted: false as const, reason: "already_reserved" as const }
         : { accepted: true as const, key: "b".repeat(64), payloadDigest: "sha256:" + "c".repeat(64) };
+    },
+    async recordAccepted(_key: string, _result: WorkerResult) {
+      calls.accepted++;
+      return options.recordAccepted !== false;
     },
     async recordResult(_key: string, _result: WorkerResult) {
       calls.record++;
@@ -69,29 +74,30 @@ test("reserves durably before sending and records a terminal result", async () =
   const { service, calls } = harness();
   const outcome = await service.dispatch(action);
   assert.equal(outcome.status, "result_recorded");
-  assert.deepEqual(calls, { reserve: 1, resolve: 1, send: 1, record: 1 });
+  assert.deepEqual(calls, { reserve: 1, resolve: 1, send: 1, record: 1, accepted: 0 });
 });
 
 test("does not resolve credentials or send when idempotency reservation already exists", async () => {
   const { service, calls } = harness({ reserveAccepted: false });
   const outcome = await service.dispatch(action);
   assert.equal(outcome.status, "already_reserved");
-  assert.deepEqual(calls, { reserve: 1, resolve: 0, send: 0, record: 0 });
+  assert.deepEqual(calls, { reserve: 1, resolve: 0, send: 0, record: 0, accepted: 0 });
 });
 
 test("does not send when trusted worker transport configuration is unavailable", async () => {
   const { service, calls } = harness({ config: null });
   const outcome = await service.dispatch(action);
   assert.equal(outcome.status, "worker_configuration_unavailable");
-  assert.deepEqual(calls, { reserve: 1, resolve: 1, send: 0, record: 0 });
+  assert.deepEqual(calls, { reserve: 1, resolve: 1, send: 0, record: 0, accepted: 0 });
 });
 
 test("keeps uncertain transport failures reserved for reconciliation without retry", async () => {
-  const calls = { reserve: 0, resolve: 0, send: 0, record: 0 };
+  const calls = { reserve: 0, resolve: 0, send: 0, record: 0, accepted: 0 };
   const service = new WorkerDispatchService({
     listWorkers: async () => [worker],
     ledger: {
       async reserve() { calls.reserve++; return { accepted: true as const, key: "b".repeat(64), payloadDigest: "sha256:" + "c".repeat(64) }; },
+      async recordAccepted() { calls.accepted++; return true; },
       async recordResult() { calls.record++; return true; },
     },
     resolveTransport: async () => { calls.resolve++; return config; },
@@ -100,27 +106,47 @@ test("keeps uncertain transport failures reserved for reconciliation without ret
   });
   const outcome = await service.dispatch(action);
   assert.equal(outcome.status, "transport_failed");
-  assert.deepEqual(calls, { reserve: 1, resolve: 1, send: 1, record: 0 });
+  assert.deepEqual(calls, { reserve: 1, resolve: 1, send: 1, record: 0, accepted: 0 });
 });
 
-test("treats accepted acknowledgements as non-terminal", async () => {
-  const calls = { record: 0 };
-  const serviceWithAck = new WorkerDispatchService({
+test("persists accepted acknowledgements without treating them as completion", async () => {
+  const { service, calls } = harness();
+  const ackService = new WorkerDispatchService({
     listWorkers: async () => [worker],
     ledger: {
       async reserve() { return { accepted: true as const, key: "b".repeat(64), payloadDigest: "d".repeat(71) }; },
+      async recordAccepted() { calls.accepted++; return true; },
       async recordResult() { calls.record++; return true; },
     },
     resolveTransport: async () => config,
     send: async command => ({ ok: true as const, result: result(command, "accepted") }),
     now: () => now,
   });
-  const outcome = await serviceWithAck.dispatch(action);
+  const outcome = await ackService.dispatch(action);
   assert.equal(outcome.status, "acknowledged");
+  assert.equal(calls.accepted, 1);
   assert.equal(calls.record, 0);
 });
 
-test("does not claim success when durable result recording fails", async () => {
+test("does not claim acknowledgement when its durable state update fails", async () => {
+  const { service, calls } = harness({ recordAccepted: false });
+  const ackService = new WorkerDispatchService({
+    listWorkers: async () => [worker],
+    ledger: {
+      async reserve() { return { accepted: true as const, key: "b".repeat(64), payloadDigest: "d".repeat(71) }; },
+      async recordAccepted() { calls.accepted++; return false; },
+      async recordResult() { calls.record++; return true; },
+    },
+    resolveTransport: async () => config,
+    send: async command => ({ ok: true as const, result: result(command, "accepted") }),
+    now: () => now,
+  });
+  const outcome = await ackService.dispatch(action);
+  assert.equal(outcome.status, "result_not_recorded");
+  assert.equal(calls.accepted, 1);
+});
+
+test("does not claim success when durable terminal result recording fails", async () => {
   const { service } = harness({ recordResult: false });
   const outcome = await service.dispatch(action);
   assert.equal(outcome.status, "result_not_recorded");
