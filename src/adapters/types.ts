@@ -21,6 +21,8 @@ export interface ApprovedAction {
   approvalId?: string;
   actionDigest: string;
   idempotencyKey: string;
+  /** Opaque in-process capability issued by trusted Core orchestration. */
+  authorizationProof: object;
   command: string;
   parameters: Record<string, unknown>;
 }

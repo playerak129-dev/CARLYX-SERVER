@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { WorkerDispatchService } from "./dispatch-service.js";
+import { issueCoreAuthorizationProof } from "../engine/authorization-capability.js";
 import type { RegisteredWorker } from "./registry.js";
 import type { WorkerCommand, WorkerResult } from "./protocol.js";
 import type { WorkerTransportConfig } from "./transport.js";
@@ -12,11 +13,11 @@ const worker: RegisteredWorker = {
   scopes: ["browser.read"], lastSeenAt: new Date(now).toISOString(),
 };
 const action = {
-  authorizationState: "approved" as const,
   missionId: "123e4567-e89b-42d3-a456-426614174001",
   actionId: "123e4567-e89b-42d3-a456-426614174002",
   actionDigest: "sha256:" + "a".repeat(64),
   idempotencyKey: "mission-action-1",
+  authorizationProof: issueCoreAuthorizationProof({ missionId: "123e4567-e89b-42d3-a456-426614174001", actionId: "123e4567-e89b-42d3-a456-426614174002", actionDigest: "sha256:" + "a".repeat(64), idempotencyKey: "mission-action-1" }),
   environment: "browser" as const,
   command: "browser.extract_text" as const,
   parameters: { url: "https://docs.example.com/" },

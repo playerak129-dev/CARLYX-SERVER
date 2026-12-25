@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { EnvironmentKind } from "../adapters/types.js";
+import { isCoreAuthorizationProofValid } from "../engine/authorization-capability.js";
 import { selectWorkerTarget, type RegisteredWorker } from "./registry.js";
 import { validateWorkerCommand, type WorkerCommand } from "./protocol.js";
 
@@ -9,8 +10,8 @@ const COMMAND_SCOPE: Record<string, string> = {
 };
 
 export interface CoreAuthorizedAction {
-  /** Must be populated only after Core has checked policy and any required approval. */
-  authorizationState: "approved";
+  /** Opaque capability minted by trusted Core after policy and approval checks. */
+  authorizationProof: object;
   missionId: string;
   actionId: string;
   actionDigest: string;
@@ -26,8 +27,8 @@ export type DispatchDecision =
 
 /**
  * Pure Core-side dispatch preparation. It does not perform network I/O or execute
- * the command. The caller must obtain the action from Core's authorization path;
- * planner/model output must never be passed directly as CoreAuthorizedAction.
+ * the command. A structural object or planner output cannot satisfy the
+ * authorization check: the proof must be an object issued by trusted Core.
  */
 export function prepareWorkerDispatch(
   action: CoreAuthorizedAction,
@@ -35,7 +36,12 @@ export function prepareWorkerDispatch(
   now = Date.now(),
   ttlMs = 60_000,
 ): DispatchDecision {
-  if (!action || action.authorizationState !== "approved") {
+  if (!action || !isCoreAuthorizationProofValid(action.authorizationProof, {
+    missionId: action.missionId,
+    actionId: action.actionId,
+    actionDigest: action.actionDigest,
+    idempotencyKey: action.idempotencyKey,
+  })) {
     return { dispatchable: false, reason: "action_not_authorized" };
   }
   const scope = COMMAND_SCOPE[action.command];

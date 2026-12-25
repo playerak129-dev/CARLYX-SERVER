@@ -3,6 +3,7 @@ import type { ApprovedAction } from "../adapters/types.js";
 import type { ActionVerifier, ApprovalGate, CheckpointStore, MissionPlan } from "./contracts.js";
 import { evaluateAction } from "./policy.js";
 import { computeActionDigest } from "./digest.js";
+import { issueCoreAuthorizationProof } from "./authorization-capability.js";
 export interface RunnerResult { missionId: string; completed: string[]; blocked: Array<{ actionId: string; reason: string }>; failed: Array<{ actionId: string; reason: string }>; }
 export class MissionRunner {
   constructor(private readonly adapters: AdapterRegistry, private readonly checkpoints: CheckpointStore, private readonly approvals: ApprovalGate, private readonly verifier: ActionVerifier) {}
@@ -45,7 +46,15 @@ export class MissionRunner {
         approvalId = approval.approvalId;
       }
       try {
-        const approvedAction: ApprovedAction = { actionId: action.id, missionId: plan.missionId, ...(approvalId ? { approvalId } : {}), actionDigest: action.digest, command: action.command, parameters: action.parameters, idempotencyKey: action.idempotencyKey };
+        // Mint only after digest, policy, checkpoint ownership, and any required
+        // one-time approval have all been checked by Core.
+        const authorizationProof = issueCoreAuthorizationProof({
+          missionId: plan.missionId,
+          actionId: action.id,
+          actionDigest: action.digest,
+          idempotencyKey: action.idempotencyKey,
+        });
+        const approvedAction: ApprovedAction = { actionId: action.id, missionId: plan.missionId, ...(approvalId ? { approvalId } : {}), actionDigest: action.digest, command: action.command, parameters: action.parameters, idempotencyKey: action.idempotencyKey, authorizationProof };
         const execution = await adapter.execute(approvedAction);
         const verification = await this.verifier.verify({ action, adapterId, accepted: execution.accepted, ...(execution.evidence ? { workerEvidence: execution.evidence } : {}) });
         if (!execution.accepted || !verification.verified) {
