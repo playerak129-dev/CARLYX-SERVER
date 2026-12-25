@@ -16,11 +16,52 @@ Ask at most four concise questions, only when necessary. Use an empty questions 
 Provide 1-20 ordered steps. Mark read-only observations read_only; reversible changes reversible; account, money, privacy, publishing, external communication, or security-sensitive actions sensitive; destructive or hard-to-reverse actions irreversible.
 Sensitive and irreversible steps always require requiresApproval=true. Reversible steps should normally require approval before execution. A plan is readyForApproval only when no required clarification remains. Do not invent capabilities, access, credentials, or guaranteed outcomes. Do not include executable shell commands, arbitrary code, or tool instructions.`;
 
+async function readBoundedResponse(response: Response, maxBytes: number): Promise<string> {
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    await response.body?.cancel();
+    throw new Error("Planner provider response exceeds the 64 KB limit.");
+  }
+  if (!response.body) throw new Error("Planner provider returned an empty response.");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new Error("Planner provider response exceeds the 64 KB limit.");
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    try { await reader.cancel(); } catch { /* stream is already closed */ }
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("Planner provider returned invalid UTF-8.");
+  }
+}
+
 export class OpenAICompatiblePlannerProvider implements PlannerProvider {
   readonly providerId: string;
   private readonly config: OpenAICompatibleConfig;
   constructor(config: OpenAICompatibleConfig) {
     const url = new URL(config.baseUrl);
+    if (url.username || url.password) throw new Error("Planner provider URL must not contain credentials.");
     if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") throw new Error("Planner provider URL must use HTTPS.");
     if (!config.apiKey.trim() || !config.model.trim()) throw new Error("Planner provider key and model are required.");
     this.config = { ...config, baseUrl: url.toString().replace(/\/$/, ""), timeoutMs: config.timeoutMs ?? 30_000 };
@@ -29,7 +70,8 @@ export class OpenAICompatiblePlannerProvider implements PlannerProvider {
   async draft(input: PlannerInput): Promise<unknown> {
     const response = await fetch(`${this.config.baseUrl}/chat/completions`, {
       method: "POST",
-      headers: { authorization: `Bearer ${this.config.apiKey}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${this.config.apiKey}`, "content-type": "application/json", accept: "application/json" },
+      redirect: "error",
       body: JSON.stringify({
         model: this.config.model,
         temperature: 0.2,
@@ -46,7 +88,10 @@ export class OpenAICompatiblePlannerProvider implements PlannerProvider {
       await response.body?.cancel();
       throw new Error(`Planner provider request failed (HTTP ${safeStatus}).`);
     }
-    const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
+    const responseText = await readBoundedResponse(response, 64 * 1024);
+    let payload: { choices?: Array<{ message?: { content?: unknown } }> };
+    try { payload = JSON.parse(responseText) as typeof payload; }
+    catch { throw new Error("Planner provider returned invalid JSON."); }
     const content = payload.choices?.[0]?.message?.content;
     if (typeof content !== "string" || content.length > 30_000) throw new Error("Planner provider returned an empty or oversized response.");
     try { return JSON.parse(content) as unknown; }

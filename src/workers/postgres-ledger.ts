@@ -7,7 +7,7 @@ import { evaluateLedgerRecovery, type LedgerStatus, type RecoveryDecision } from
 
 function ledgerKey(command: WorkerCommand): string {
   return createHash("sha256").update(JSON.stringify([
-    command.workerId, command.missionId, command.actionId, command.idempotencyKey,
+    command.missionId, command.actionId, command.idempotencyKey,
   ])).digest("hex");
 }
 
@@ -29,7 +29,7 @@ export class PostgresCommandLedger implements CommandLedger {
           (ledger_key, worker_id, mission_id, action_id, idempotency_key,
            command_id, action_digest, payload_digest, command_payload, status)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'reserved')
-         ON CONFLICT (worker_id, mission_id, action_id, idempotency_key) DO NOTHING
+         ON CONFLICT (mission_id, action_id, idempotency_key) DO NOTHING
          RETURNING ledger_key`,
         [key, command.workerId, command.missionId, command.actionId,
           command.idempotencyKey, command.commandId, command.actionDigest,
@@ -41,9 +41,9 @@ export class PostgresCommandLedger implements CommandLedger {
       }
       const existing = await client.query<{ payload_digest: string }>(
         `SELECT payload_digest FROM carlyx_worker_command_ledger
-         WHERE worker_id=$1 AND mission_id=$2 AND action_id=$3 AND idempotency_key=$4
+         WHERE mission_id=$1 AND action_id=$2 AND idempotency_key=$3
          FOR UPDATE`,
-        [command.workerId, command.missionId, command.actionId, command.idempotencyKey],
+        [command.missionId, command.actionId, command.idempotencyKey],
       );
       await client.query("COMMIT");
       if (existing.rowCount !== 1 || !existing.rows[0]) throw new Error("worker_ledger_conflict_row_missing");
@@ -58,14 +58,26 @@ export class PostgresCommandLedger implements CommandLedger {
     }
   }
 
+  /** Records an ACK without marking the command complete or storing it as a terminal result. */
+  async recordAccepted(key: string, result: WorkerResult): Promise<boolean> {
+    if (result.status !== "accepted" || !/^[a-f0-9]{64}$/.test(key)) return false;
+    const updated = await this.pool.query(
+      `UPDATE carlyx_worker_command_ledger
+       SET status='accepted'
+       WHERE ledger_key=$1 AND status='reserved' AND result_payload IS NULL
+         AND command_id=$2 AND worker_id=$3 AND action_digest=$4
+       RETURNING ledger_key`,
+      [key, result.commandId, result.workerId, result.actionDigest],
+    );
+    return updated.rowCount === 1;
+  }
+
   async recordResult(key: string, result: WorkerResult): Promise<boolean> {
-    // An "accepted" acknowledgement is not a terminal result. Do not close the ledger row.
-    if (result.status === "accepted") return false;
-    if (!/^[a-f0-9]{64}$/.test(key)) return false;
+    if (result.status === "accepted" || !/^[a-f0-9]{64}$/.test(key)) return false;
     const updated = await this.pool.query(
       `UPDATE carlyx_worker_command_ledger
        SET result_payload=$2::jsonb, status=$3, completed_at=now()
-       WHERE ledger_key=$1 AND result_payload IS NULL
+       WHERE ledger_key=$1 AND status IN ('reserved','accepted') AND result_payload IS NULL
          AND command_id=$4 AND worker_id=$5 AND action_digest=$6
        RETURNING ledger_key`,
       [key, JSON.stringify(result), result.status, result.commandId,

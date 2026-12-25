@@ -130,3 +130,28 @@ test("does not accept an arbitrary worker endpoint without an allowlist", async 
   } as unknown as typeof config);
   assert.deepEqual(outcome, { ok: false, reason: "invalid_configuration" });
 });
+
+
+test("rejects IP literals and local-network hostnames even when explicitly allowlisted", async () => {
+  for (const host of ["127.0.0.1", "[::1]", "localhost", "printer.local", "metadata.internal"]) {
+    let called = false;
+    const outcome = await sendWorkerCommand(command, {
+      endpoint: `https://${host}/internal/execute`,
+      bearerToken: "x".repeat(40),
+      allowedHosts: [host],
+      fetchImpl: async () => { called = true; return new Response(JSON.stringify(result)); },
+    });
+    assert.deepEqual(outcome, { ok: false, reason: "invalid_configuration" }, host);
+    assert.equal(called, false, host);
+  }
+});
+
+test("normalizes a trailing DNS dot but still requires an exact allowlisted hostname", async () => {
+  const outcome = await sendWorkerCommand(command, {
+    endpoint: "https://worker.example.test./internal/execute",
+    bearerToken: "x".repeat(40),
+    allowedHosts: ["worker.example.test"],
+    fetchImpl: async () => new Response(JSON.stringify(result)),
+  });
+  assert.equal(outcome.ok, true);
+});

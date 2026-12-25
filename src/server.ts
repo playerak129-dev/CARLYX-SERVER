@@ -13,12 +13,15 @@ import { AdapterRegistry } from "./adapters/registry.js";
 import { VirtualMasterAdapter } from "./adapters/virtual-master/adapter.js";
 import { OpenAICompatiblePlannerProvider } from "./planner/openai-compatible-provider.js";
 import { FallbackPlannerProvider } from "./planner/fallback-provider.js";
+import { validatePlannerDraft } from "./planner/contracts.js";
+import { FixedWindowRateLimiter } from "./planner/rate-limit.js";
 import { PlannerService } from "./planner/service.js";
 import { resolveApprovalExpiry } from "./security/approval-expiry.js";
 import { AgentService } from "./agents/service.js";
 import { usesDeviceCredentialRoute } from "./security/agent-route-auth.js";
 import { createOperatorSessionToken, isOperatorId, verifyOperatorSessionToken } from "./security/operator-session.js";
 import { PostgresOperatorAuditStore } from "./workers/postgres-operator-audit.js";
+import { PostgresWorkerRegistry } from "./workers/postgres-registry.js";
 import type { OperatorDecisionInput } from "./workers/operator-reconciliation.js";
 
 const app = Fastify({
@@ -32,9 +35,13 @@ const repository = pool ? new PostgresMissionRepository(pool) : null;
 const missions = repository ? new MissionService(repository, repository) : null;
 const agents = pool ? new AgentService(pool) : null;
 const operatorAudit = pool ? new PostgresOperatorAuditStore(pool) : null;
+// Worker heartbeat activation is opt-in and does not expose provisioning or task execution.
+const workerHeartbeatsEnabled = process.env.WORKER_HEARTBEATS_ENABLED === "true";
+const workerRegistry = pool && workerHeartbeatsEnabled ? new PostgresWorkerRegistry(pool) : null;
 const apiToken = process.env.API_TOKEN;
 const adapters = new AdapterRegistry();
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+const plannerRateLimiter = new FixedWindowRateLimiter(10, 60_000, 10_000);
 const plannerProviders = [];
 const plannerBaseUrl = process.env.PLANNER_API_BASE_URL;
 const plannerApiKey = process.env.PLANNER_API_KEY;
@@ -49,7 +56,7 @@ if (plannerFallbackBaseUrl && plannerFallbackApiKey && plannerFallbackModel) {
   plannerProviders.push(new OpenAICompatiblePlannerProvider({ baseUrl: plannerFallbackBaseUrl, apiKey: plannerFallbackApiKey, model: plannerFallbackModel, providerId: process.env.PLANNER_FALLBACK_PROVIDER_ID ?? "fallback" }));
 }
 const planner = plannerProviders.length
-  ? new PlannerService(new FallbackPlannerProvider(plannerProviders))
+  ? new PlannerService(new FallbackPlannerProvider(plannerProviders, validatePlannerDraft))
   : null;
 adapters.register(new VirtualMasterAdapter());
 
@@ -113,6 +120,11 @@ app.addHook("preHandler", async (request, reply) => {
     if (pathname === "/ui/session") return;
     if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_rejected" });
     if (!hasUiSession(request)) return reply.code(401).send({ error: "ui_session_required" });
+    if (request.method === "POST" && pathname === "/ui/planner/draft") {
+      const operatorId = getUiSessionOperatorId(request) ?? "unknown";
+      const retryAfter = plannerRateLimiter.consume(`ui:${operatorId}`);
+      if (retryAfter !== null) return reply.code(429).header("Retry-After", String(retryAfter)).send({ error: "planner_rate_limited" });
+    }
     if (!pool || !agents || !missions || !repository) {
       const isSafeRead = request.method === "GET" &&
         ["/ui/system", "/ui/missions", "/ui/activity"].includes(pathname);
@@ -133,9 +145,14 @@ app.addHook("preHandler", async (request, reply) => {
   if (rateBuckets.size > 10_000) for (const [ip, value] of rateBuckets) if (value.resetAt <= now) rateBuckets.delete(ip);
   const isPairingRequest = request.method === "POST" && pathname === "/v1/agents/pair";
   const isDeviceCredentialRequest = usesDeviceCredentialRoute(request.method, pathname);
-  const isAgentCredentialRequest = isPairingRequest || isDeviceCredentialRequest;
+  const isWorkerCredentialRequest = request.method === "POST" && /^\/v1\/workers\/[0-9a-f-]{36}\/heartbeat$/i.test(pathname);
+  const isAgentCredentialRequest = isPairingRequest || isDeviceCredentialRequest || isWorkerCredentialRequest;
   if (!isAgentCredentialRequest && !validBearer(request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined)) {
     return reply.code(401).send({ error: "unauthorized", message: "A valid API bearer token is required." });
+  }
+  if (request.method === "POST" && pathname === "/v1/planner/draft") {
+    const retryAfter = plannerRateLimiter.consume(`api:${request.ip}`);
+    if (retryAfter !== null) return reply.code(429).header("Retry-After", String(retryAfter)).send({ error: "planner_rate_limited" });
   }
   if (!pool || !agents) {
     return reply.code(503).send({ error: "database_unavailable", message: "Agent persistence is not configured." });
@@ -413,6 +430,21 @@ app.post<{ Params: { id: string; commandId: string }; Body: { status: "succeeded
   }
   const accepted = await agents!.completeCommand(identity.id, request.params.commandId, request.body.status, request.body.result, request.body.errorCode);
   return accepted ? { accepted: true } : reply.code(409).send({ error: "command_not_claimed_expired_or_revoked" });
+});
+
+app.post<{ Params: { id: string } }>("/v1/workers/:id/heartbeat", {
+  schema: { params: { type: "object", additionalProperties: false, required: ["id"], properties: {
+    id: { type: "string", format: "uuid" },
+  } } },
+}, async (request, reply) => {
+  if (!workerHeartbeatsEnabled || !workerRegistry) return reply.code(503).send({ error: "worker_heartbeats_disabled" });
+  const token = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : "";
+  const identity = await workerRegistry.authenticate(token);
+  if (!identity || identity.id !== request.params.id) return reply.code(401).send({ error: "worker_unauthorized" });
+  const updated = await workerRegistry.heartbeat(identity.id);
+  return updated
+    ? { status: "ready", workerId: identity.id, serverTime: new Date().toISOString() }
+    : reply.code(401).send({ error: "worker_revoked" });
 });
 
 app.get("/v1/adapters", async () => ({

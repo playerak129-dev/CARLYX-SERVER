@@ -29,5 +29,5 @@ export interface EnvironmentAdapter {
   readonly providerId: string;
   readonly kind: EnvironmentKind;
   status(): Promise<AdapterStatus>;
-  execute(action: ApprovedAction): Promise<{ accepted: boolean; reason: string }>;
+  execute(action: ApprovedAction): Promise<{ accepted: boolean; reason: string; evidence?: { kind: "url" | "sha256" | "text"; value: string } }>;
 }

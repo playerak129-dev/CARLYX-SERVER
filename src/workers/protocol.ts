@@ -84,9 +84,12 @@ export function canonicalJsonStringify(value: unknown): string {
   return encoded;
 }
 
+/**
+ * Digest the authorized action payload, not its selected worker or transport
+ * envelope. This keeps one idempotency identity when Core must reselect a worker.
+ */
 export function stableWorkerPayloadDigest(command: WorkerCommand): string {
   const stablePayload = {
-    workerId: command.workerId,
     missionId: command.missionId,
     actionId: command.actionId,
     actionDigest: command.actionDigest,

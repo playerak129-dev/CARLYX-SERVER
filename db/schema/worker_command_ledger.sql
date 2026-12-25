@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS carlyx_worker_command_ledger (
   result_payload jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   completed_at timestamptz,
-  UNIQUE (worker_id, mission_id, action_id, idempotency_key),
+  UNIQUE (mission_id, action_id, idempotency_key),
   CHECK ((result_payload IS NULL AND completed_at IS NULL) OR
          (result_payload IS NOT NULL AND completed_at IS NOT NULL))
 );

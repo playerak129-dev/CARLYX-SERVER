@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { validateWorkerResult, type WorkerCommand, type WorkerResult } from "./protocol.js";
 
 export interface WorkerTransportConfig {
@@ -15,15 +16,30 @@ export type WorkerTransportOutcome =
 
 const MAX_RESPONSE_BYTES = 8_192;
 
+function isSafePublicHostname(host: string): boolean {
+  const normalized = host.toLowerCase().replace(/\.$/, "");
+  const ipCandidate = normalized.replace(/^\[|\]$/g, "");
+  if (!normalized || isIP(ipCandidate) !== 0 || normalized === "localhost" ||
+      normalized.endsWith(".localhost") || normalized.endsWith(".local") ||
+      normalized.endsWith(".internal") || normalized.endsWith(".home") ||
+      normalized.endsWith(".lan")) return false;
+  const labels = normalized.split(".");
+  return labels.length >= 2 && labels.every(label =>
+    label.length >= 1 && label.length <= 63 &&
+    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label)
+  );
+}
+
 function validateEndpoint(raw: string, allowedHosts: readonly string[]): URL | null {
   try {
     const url = new URL(raw);
     const host = url.hostname.toLowerCase().replace(/\.$/, "");
     const hostsValid = Array.isArray(allowedHosts) && allowedHosts.length > 0 &&
-      allowedHosts.every(item => typeof item === "string" && /^[a-z0-9.-]+$/i.test(item) && !item.includes(".."));
-    if (!hostsValid || !allowedHosts.some(item => item.toLowerCase().replace(/\.$/, "") === host) ||
+      allowedHosts.every(item => typeof item === "string" && isSafePublicHostname(item));
+    if (!isSafePublicHostname(host) || !hostsValid ||
+        !allowedHosts.some(item => item.toLowerCase().replace(/\.$/, "") === host) ||
         url.protocol !== "https:" || url.username || url.password || url.search || url.hash ||
-        url.pathname !== "/internal/execute" || url.port && url.port !== "443") return null;
+        url.pathname !== "/internal/execute" || (url.port !== "" && url.port !== "443")) return null;
     return url;
   } catch {
     return null;

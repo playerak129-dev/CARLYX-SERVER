@@ -53,6 +53,61 @@ test("loads pending PostgreSQL rows and evaluates recovery without mutation", as
   assert.deepEqual(receivedValues, [25]);
 });
 
+test("records an accepted acknowledgement as non-terminal ledger state", async () => {
+  let receivedSql = "";
+  let receivedValues: unknown[] = [];
+  const fakePool = {
+    query: async (sql: string, values: unknown[]) => {
+      receivedSql = sql;
+      receivedValues = values;
+      return { rowCount: 1, rows: [{ ledger_key: "a".repeat(64) }] };
+    },
+  } as unknown as Pool;
+  const ledger = new PostgresCommandLedger(fakePool);
+  const recorded = await ledger.recordAccepted("a".repeat(64), {
+    protocolVersion: 1,
+    commandId: "11111111-1111-4111-8111-111111111111",
+    workerId: "22222222-2222-4222-8222-222222222222",
+    actionDigest: "sha256:" + "b".repeat(64),
+    status: "accepted",
+    startedAt: new Date(now).toISOString(),
+    finishedAt: new Date(now).toISOString(),
+    durationMs: 0,
+  });
+  assert.equal(recorded, true);
+  assert.match(receivedSql, /SET status='accepted'/);
+  assert.match(receivedSql, /status='reserved' AND result_payload IS NULL/);
+  assert.deepEqual(receivedValues, [
+    "a".repeat(64),
+    "11111111-1111-4111-8111-111111111111",
+    "22222222-2222-4222-8222-222222222222",
+    "sha256:" + "b".repeat(64),
+  ]);
+});
+
+test("rejects terminal result writes for accepted acknowledgements", async () => {
+  let receivedSql = "";
+  const fakePool = {
+    query: async (sql: string) => {
+      receivedSql = sql;
+      return { rowCount: 1, rows: [] };
+    },
+  } as unknown as Pool;
+  const ledger = new PostgresCommandLedger(fakePool);
+  const recorded = await ledger.recordAccepted("invalid", {
+    protocolVersion: 1,
+    commandId: "11111111-1111-4111-8111-111111111111",
+    workerId: "22222222-2222-4222-8222-222222222222",
+    actionDigest: "sha256:" + "b".repeat(64),
+    status: "accepted",
+    startedAt: new Date(now).toISOString(),
+    finishedAt: new Date(now).toISOString(),
+    durationMs: 0,
+  });
+  assert.equal(recorded, false);
+  assert.equal(receivedSql, "");
+});
+
 test("rejects an unsafe recovery scan limit before querying", async () => {
   let queried = false;
   const fakePool = {
