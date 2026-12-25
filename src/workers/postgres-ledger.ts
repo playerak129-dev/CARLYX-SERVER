@@ -7,7 +7,7 @@ import { evaluateLedgerRecovery, type LedgerStatus, type RecoveryDecision } from
 
 function ledgerKey(command: WorkerCommand): string {
   return createHash("sha256").update(JSON.stringify([
-    command.workerId, command.missionId, command.actionId, command.idempotencyKey,
+    command.missionId, command.actionId, command.idempotencyKey,
   ])).digest("hex");
 }
 
@@ -29,7 +29,7 @@ export class PostgresCommandLedger implements CommandLedger {
           (ledger_key, worker_id, mission_id, action_id, idempotency_key,
            command_id, action_digest, payload_digest, command_payload, status)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'reserved')
-         ON CONFLICT (worker_id, mission_id, action_id, idempotency_key) DO NOTHING
+         ON CONFLICT (mission_id, action_id, idempotency_key) DO NOTHING
          RETURNING ledger_key`,
         [key, command.workerId, command.missionId, command.actionId,
           command.idempotencyKey, command.commandId, command.actionDigest,
@@ -41,9 +41,9 @@ export class PostgresCommandLedger implements CommandLedger {
       }
       const existing = await client.query<{ payload_digest: string }>(
         `SELECT payload_digest FROM carlyx_worker_command_ledger
-         WHERE worker_id=$1 AND mission_id=$2 AND action_id=$3 AND idempotency_key=$4
+         WHERE mission_id=$1 AND action_id=$2 AND idempotency_key=$3
          FOR UPDATE`,
-        [command.workerId, command.missionId, command.actionId, command.idempotencyKey],
+        [command.missionId, command.actionId, command.idempotencyKey],
       );
       await client.query("COMMIT");
       if (existing.rowCount !== 1 || !existing.rows[0]) throw new Error("worker_ledger_conflict_row_missing");
