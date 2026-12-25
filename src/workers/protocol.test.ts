@@ -79,6 +79,18 @@ test("canonical payload digests ignore nested object insertion order", () => {
   assert.equal(stableWorkerPayloadDigest(left), stableWorkerPayloadDigest(right));
 });
 
+test("stable action digest is independent of worker, command ID and timestamps", () => {
+  const reselected = {
+    ...command,
+    workerId: "55555555-5555-4555-8555-555555555555",
+    commandId: "66666666-6666-4666-8666-666666666666",
+    issuedAt: "2026-12-18T12:00:10.000Z",
+    expiresAt: "2026-12-18T12:01:10.000Z",
+  };
+  assert.equal(stableWorkerPayloadDigest(command), stableWorkerPayloadDigest(reselected));
+  assert.notEqual(commandPayloadDigest(command), commandPayloadDigest(reselected));
+});
+
 test("rejects idempotency keys longer than the durable database column", () => {
   assert.throws(() => validateWorkerCommand({ ...command, idempotencyKey: "x".repeat(129) }, now), /invalid_fields/);
 });
