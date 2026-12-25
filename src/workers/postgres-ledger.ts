@@ -58,14 +58,26 @@ export class PostgresCommandLedger implements CommandLedger {
     }
   }
 
+  /** Records an ACK without marking the command complete or storing it as a terminal result. */
+  async recordAccepted(key: string, result: WorkerResult): Promise<boolean> {
+    if (result.status !== "accepted" || !/^[a-f0-9]{64}$/.test(key)) return false;
+    const updated = await this.pool.query(
+      `UPDATE carlyx_worker_command_ledger
+       SET status='accepted'
+       WHERE ledger_key=$1 AND status='reserved' AND result_payload IS NULL
+         AND command_id=$2 AND worker_id=$3 AND action_digest=$4
+       RETURNING ledger_key`,
+      [key, result.commandId, result.workerId, result.actionDigest],
+    );
+    return updated.rowCount === 1;
+  }
+
   async recordResult(key: string, result: WorkerResult): Promise<boolean> {
-    // An "accepted" acknowledgement is not a terminal result. Do not close the ledger row.
-    if (result.status === "accepted") return false;
-    if (!/^[a-f0-9]{64}$/.test(key)) return false;
+    if (result.status === "accepted" || !/^[a-f0-9]{64}$/.test(key)) return false;
     const updated = await this.pool.query(
       `UPDATE carlyx_worker_command_ledger
        SET result_payload=$2::jsonb, status=$3, completed_at=now()
-       WHERE ledger_key=$1 AND result_payload IS NULL
+       WHERE ledger_key=$1 AND status IN ('reserved','accepted') AND result_payload IS NULL
          AND command_id=$4 AND worker_id=$5 AND action_digest=$6
        RETURNING ledger_key`,
       [key, JSON.stringify(result), result.status, result.commandId,
