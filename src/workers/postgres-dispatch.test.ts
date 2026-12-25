@@ -2,13 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { Pool } from "pg";
 import { createPostgresWorkerDispatchService } from "./postgres-dispatch.js";
+import { issueCoreAuthorizationProof } from "../engine/authorization-capability.js";
 
 const action = {
-  authorizationState: "approved" as const,
   missionId: "123e4567-e89b-42d3-a456-426614174001",
   actionId: "123e4567-e89b-42d3-a456-426614174002",
   actionDigest: "sha256:" + "a".repeat(64),
   idempotencyKey: "mission-action-1",
+  authorizationProof: issueCoreAuthorizationProof({ missionId: "123e4567-e89b-42d3-a456-426614174001", actionId: "123e4567-e89b-42d3-a456-426614174002", actionDigest: "sha256:" + "a".repeat(64), idempotencyKey: "mission-action-1" }),
   environment: "browser" as const,
   command: "browser.extract_text" as const,
   parameters: { url: "https://docs.example.com/" },
