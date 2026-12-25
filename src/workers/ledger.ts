@@ -7,6 +7,7 @@ export type Reservation =
 
 export interface CommandLedger {
   reserve(command: WorkerCommand): Promise<Reservation>;
+  recordAccepted(key: string, result: WorkerResult): Promise<boolean>;
   recordResult(key: string, result: WorkerResult): Promise<boolean>;
 }
 
@@ -15,6 +16,7 @@ type Entry = {
   commandId: string;
   workerId: string;
   actionDigest: string;
+  accepted?: boolean;
   result?: WorkerResult;
 };
 
@@ -46,6 +48,15 @@ export class InMemoryCommandLedger implements CommandLedger {
       actionDigest: command.actionDigest,
     });
     return { accepted: true, key, payloadDigest };
+  }
+
+  async recordAccepted(key: string, result: WorkerResult): Promise<boolean> {
+    const entry = this.entries.get(key);
+    if (!entry || entry.accepted || entry.result || result.status !== "accepted" ||
+        result.commandId !== entry.commandId || result.workerId !== entry.workerId ||
+        result.actionDigest !== entry.actionDigest) return false;
+    entry.accepted = true;
+    return true;
   }
 
   async recordResult(key: string, result: WorkerResult): Promise<boolean> {
