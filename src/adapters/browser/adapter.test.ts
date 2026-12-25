@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BrowserWorkerAdapter } from "./adapter.js";
 import { InMemoryCommandLedger } from "../../workers/ledger.js";
+import { issueCoreAuthorizationProof } from "../../engine/authorization-capability.js";
 import type { RegisteredWorker } from "../../workers/registry.js";
 
 const now = Date.parse("2026-12-21T05:00:00.000Z");
@@ -18,6 +19,7 @@ const action = {
   missionId: "123e4567-e89b-42d3-a456-426614174002",
   actionDigest: "sha256:" + "a".repeat(64),
   idempotencyKey: "mission-navigation-1",
+  authorizationProof: issueCoreAuthorizationProof({ missionId: "123e4567-e89b-42d3-a456-426614174002", actionId: "123e4567-e89b-42d3-a456-426614174001", actionDigest: "sha256:" + "a".repeat(64), idempotencyKey: "mission-navigation-1" }),
   command: "navigate",
   parameters: { url: "https://docs.example.test/" },
 };
@@ -95,4 +97,43 @@ test("does not report completion when a worker only acknowledges acceptance", as
   const result = await adapter.execute(action);
   assert.equal(result.accepted, false);
   assert.equal(result.reason, "worker_acknowledged_but_not_completed");
+});
+
+
+test("rejects a fabricated or mismatched Core authorization proof before network I/O", async () => {
+  let called = false;
+  const adapter = new BrowserWorkerAdapter({
+    workers: () => [worker],
+    now: () => now,
+    ledger: new InMemoryCommandLedger(),
+    transport: () => ({
+      endpoint: "https://worker.example.test/internal/execute",
+      bearerToken: "x".repeat(40),
+      allowedHosts: ["worker.example.test"],
+      fetchImpl: async () => { called = true; throw new Error("network_must_not_be_called"); },
+    }),
+  });
+  const forged = { ...action, authorizationProof: Object.freeze({}) };
+  const result = await adapter.execute(forged);
+  assert.equal(result.accepted, false);
+  assert.equal(result.reason, "action_not_authorized");
+  assert.equal(called, false);
+});
+
+test("rejects a valid proof when action identity or digest is changed", async () => {
+  const adapter = new BrowserWorkerAdapter({
+    workers: () => [worker],
+    now: () => now,
+    ledger: new InMemoryCommandLedger(),
+    transport: () => ({
+      endpoint: "https://worker.example.test/internal/execute",
+      bearerToken: "x".repeat(40),
+      allowedHosts: ["worker.example.test"],
+      fetchImpl: async () => { throw new Error("network_must_not_be_called"); },
+    }),
+  });
+  const changed = { ...action, actionDigest: "sha256:" + "b".repeat(64) };
+  const result = await adapter.execute(changed);
+  assert.equal(result.accepted, false);
+  assert.equal(result.reason, "action_not_authorized");
 });
