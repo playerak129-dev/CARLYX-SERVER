@@ -12,9 +12,9 @@ export interface BrowserWorkerAdapterOptions {
 }
 
 /**
- * Bridges an already Core-authorized browser navigation action to the bounded
- * browser.extract_text worker capability. It never accepts planner output
- * directly and never retries an uncertain transport outcome.
+ * Bridges a Core-authorized browser navigation action to the bounded
+ * browser.extract_text worker capability. The opaque proof is verified again
+ * at this boundary; planner-shaped data alone cannot trigger dispatch.
  */
 export class BrowserWorkerAdapter implements EnvironmentAdapter {
   readonly providerId = "browser-worker";
@@ -47,7 +47,7 @@ export class BrowserWorkerAdapter implements EnvironmentAdapter {
     const now = this.options.now?.() ?? Date.now();
     const workers = await this.options.workers();
     const prepared = prepareWorkerDispatch({
-      authorizationState: "approved",
+      authorizationProof: action.authorizationProof,
       missionId: action.missionId,
       actionId: action.actionId,
       actionDigest: action.actionDigest,
