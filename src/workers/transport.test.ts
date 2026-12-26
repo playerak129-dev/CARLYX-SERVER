@@ -72,7 +72,7 @@ test("rejects mixed public/private DNS answers before opening the request", asyn
   const request = async (_url: URL, options: import("node:https").RequestOptions) => {
     await new Promise<void>(resolve => options.lookup!("worker.example.test", {}, error => {
       assert.ok(error);
-      resolve();
+      reject(error);
     }));
     requestCalled = true;
     throw new Error("must_not_connect");
