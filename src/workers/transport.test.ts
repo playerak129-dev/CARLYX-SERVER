@@ -48,9 +48,9 @@ test("sends an authorized command through HTTPS with a validated, pinned DNS ans
     const lookupFn = options.lookup;
     assert.equal(typeof lookupFn, "function");
     await new Promise<void>((resolve, reject) => {
-      lookupFn!("worker.example.test", {}, (error: NodeJS.ErrnoException | null, address: string | import("node:net").LookupAddress[], family?: number) => {
+      lookupFn!("worker.example.test", {}, (error, address, family) => {
         if (error) return reject(error);
-        resolvedHost = Array.isArray(address) ? address[0]!.address : address;
+        resolvedHost = typeof address === "string" ? address : address[0]?.address ?? "";
         assert.equal(family, 4);
         resolve();
       });
