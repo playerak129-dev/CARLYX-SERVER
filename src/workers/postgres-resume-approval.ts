@@ -9,6 +9,9 @@ export interface IssueResumeApprovalInput {
   ledgerKey: string;
   decisionId: string;
   actorId: string;
+  commandId: string;
+  workerId: string;
+  missionId: string;
   actionDigest: string;
   payloadDigest: string;
   verifiedEvidenceDigests: string[];
@@ -31,6 +34,7 @@ type DbApproval = {
   approval_id: string; ledger_key: string; decision_id: string; actor_id: string;
   action_digest: string; payload_digest: string; issued_at: Date | string;
   expires_at: Date | string; consumed_at: Date | string | null;
+  command_id: string; worker_id: string; mission_id: string;
 };
 
 /**
@@ -44,6 +48,7 @@ export class PostgresResumeApprovalStore {
     const issuedAt = Date.parse(input.issuedAt);
     const expiresAt = Date.parse(input.expiresAt);
     if (!UUID.test(input.approvalId) || !UUID.test(input.decisionId) || !UUID.test(input.actorId) ||
+        !UUID.test(input.commandId) || !UUID.test(input.workerId) || !UUID.test(input.missionId) ||
         !/^[a-f0-9]{64}$/.test(input.ledgerKey) || !SHA256.test(input.actionDigest) ||
         !SHA256.test(input.payloadDigest) || !Array.isArray(input.verifiedEvidenceDigests) ||
         input.verifiedEvidenceDigests.length < 1 || input.verifiedEvidenceDigests.length > 12 ||
@@ -55,24 +60,26 @@ export class PostgresResumeApprovalStore {
     const client: PoolClient = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      const ledger = await client.query<{ status: string; action_digest: string; payload_digest: string; has_result: boolean }>(
-        `SELECT status, action_digest, payload_digest, (result_payload IS NOT NULL) AS has_result
+      const ledger = await client.query<{ command_id: string; worker_id: string; mission_id: string; status: string; action_digest: string; payload_digest: string; has_result: boolean }>(
+        `SELECT command_id, worker_id, mission_id, status, action_digest, payload_digest, (result_payload IS NOT NULL) AS has_result
          FROM carlyx_worker_command_ledger WHERE ledger_key=$1 FOR UPDATE`, [input.ledgerKey]);
       if (ledger.rowCount !== 1 || !ledger.rows[0]) {
         await client.query("ROLLBACK"); return { issued: false, reason: "ledger_missing" };
       }
       const row = ledger.rows[0];
-      if ((row.status !== "reserved" && row.status !== "accepted") || row.has_result ||
+      if (row.command_id !== input.commandId || row.worker_id !== input.workerId || row.mission_id !== input.missionId ||
+          (row.status !== "reserved" && row.status !== "accepted") || row.has_result ||
           row.action_digest !== input.actionDigest || row.payload_digest !== input.payloadDigest) {
         await client.query("ROLLBACK"); return { issued: false, reason: "ledger_not_resumable" };
       }
-      const decision = await client.query<{ actor_id: string; action_digest: string; resolution: string }>(
-        `SELECT actor_id, action_digest, resolution FROM carlyx_operator_reconciliation_audit
+      const decision = await client.query<{ actor_id: string; command_id: string; worker_id: string; mission_id: string; action_digest: string; resolution: string }>(
+        `SELECT actor_id, command_id, worker_id, mission_id, action_digest, resolution FROM carlyx_operator_reconciliation_audit
          WHERE decision_id=$1 AND ledger_key=$2 FOR SHARE`, [input.decisionId, input.ledgerKey]);
       if (decision.rowCount !== 1 || !decision.rows[0] ||
           decision.rows[0].resolution !== "confirm_not_executed" ||
           decision.rows[0].actor_id !== input.actorId ||
-          decision.rows[0].action_digest !== input.actionDigest) {
+          decision.rows[0].command_id !== input.commandId || decision.rows[0].worker_id !== input.workerId ||
+          decision.rows[0].mission_id !== input.missionId || decision.rows[0].action_digest !== input.actionDigest) {
         await client.query("ROLLBACK"); return { issued: false, reason: "decision_not_authorized" };
       }
       const evidence = await client.query<{ evidence_digest: string }>(
@@ -114,8 +121,10 @@ export class PostgresResumeApprovalStore {
       await client.query("BEGIN");
       const selected = await client.query<DbApproval>(
         `SELECT approval_id, ledger_key, decision_id, actor_id, action_digest, payload_digest,
-                issued_at, expires_at, consumed_at
-         FROM carlyx_resume_approval WHERE approval_id=$1 FOR UPDATE`, [input.approvalId]);
+                issued_at, expires_at, consumed_at,
+                l.command_id, l.worker_id, l.mission_id
+         FROM carlyx_resume_approval a JOIN carlyx_worker_command_ledger l ON l.ledger_key=a.ledger_key
+         WHERE a.approval_id=$1 FOR UPDATE OF a`, [input.approvalId]);
       const approval = selected.rows[0];
       if (selected.rowCount !== 1 || !approval) {
         await client.query("ROLLBACK"); return { consumed: false, reason: "approval_missing" };
@@ -134,22 +143,24 @@ export class PostgresResumeApprovalStore {
       if (approval.actor_id !== input.actorId) {
         await client.query("ROLLBACK"); return { consumed: false, reason: "actor_mismatch" };
       }
-      const ledger = await client.query<{ status: string; action_digest: string; payload_digest: string; has_result: boolean }>(
-        `SELECT status, action_digest, payload_digest, (result_payload IS NOT NULL) AS has_result
+      const ledger = await client.query<{ command_id: string; worker_id: string; mission_id: string; status: string; action_digest: string; payload_digest: string; has_result: boolean }>(
+        `SELECT command_id, worker_id, mission_id, status, action_digest, payload_digest, (result_payload IS NOT NULL) AS has_result
          FROM carlyx_worker_command_ledger WHERE ledger_key=$1 FOR UPDATE`, [approval.ledger_key]);
       if (ledger.rowCount !== 1 || !ledger.rows[0] ||
+          ledger.rows[0].command_id !== approval.command_id || ledger.rows[0].worker_id !== approval.worker_id || ledger.rows[0].mission_id !== approval.mission_id ||
           (ledger.rows[0].status !== "reserved" && ledger.rows[0].status !== "accepted") ||
           ledger.rows[0].has_result || ledger.rows[0].action_digest !== approval.action_digest ||
           ledger.rows[0].payload_digest !== approval.payload_digest) {
         await client.query("ROLLBACK"); return { consumed: false, reason: "ledger_changed" };
       }
       const decision = await client.query<{ actor_id: string; action_digest: string; resolution: string }>(
-        `SELECT actor_id, action_digest, resolution FROM carlyx_operator_reconciliation_audit
+        `SELECT actor_id, command_id, worker_id, mission_id, action_digest, resolution FROM carlyx_operator_reconciliation_audit
          WHERE decision_id=$1 AND ledger_key=$2 FOR SHARE`, [approval.decision_id, approval.ledger_key]);
       if (decision.rowCount !== 1 || !decision.rows[0] ||
           decision.rows[0].resolution !== "confirm_not_executed" ||
           decision.rows[0].actor_id !== approval.actor_id ||
-          decision.rows[0].action_digest !== approval.action_digest) {
+          decision.rows[0].command_id !== approval.command_id || decision.rows[0].worker_id !== approval.worker_id ||
+          decision.rows[0].mission_id !== approval.mission_id || decision.rows[0].action_digest !== approval.action_digest) {
         await client.query("ROLLBACK"); return { consumed: false, reason: "decision_changed" };
       }
       const updated = await client.query(
