@@ -62,7 +62,7 @@ export type EvidenceAssurance =
   | RejectedEvidence;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const SHA256 = /^sha256:[a-f0-9]{64}$/;
+const SHA256 = /^sha256:[a-f0-9]{64}$/;\n\n// Intentionally empty in F1: no production verifier exists yet. A structurally\n// valid L2 object is not trusted unless a future Core verifier registers it here.\nconst coreIssuedL2 = new WeakSet<object>();
 
 export function isValidEvidenceIdentity(value: unknown): value is EvidenceIdentity {
   if (!value || typeof value !== "object") return false;
