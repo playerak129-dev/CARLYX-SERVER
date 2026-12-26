@@ -62,7 +62,11 @@ export type EvidenceAssurance =
   | RejectedEvidence;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const SHA256 = /^sha256:[a-f0-9]{64}$/;\n\n// Intentionally empty in F1: no production verifier exists yet. A structurally\n// valid L2 object is not trusted unless a future Core verifier registers it here.\nconst coreIssuedL2 = new WeakSet<object>();
+const SHA256 = /^sha256:[a-f0-9]{64}$/;
+
+// Intentionally empty in F1: no production verifier exists yet. No public issuer
+// is exposed, so a structurally valid or worker-forged L2 object is never trusted.
+const coreIssuedL2 = new WeakSet<object>();
 
 export function isValidEvidenceIdentity(value: unknown): value is EvidenceIdentity {
   if (!value || typeof value !== "object") return false;
@@ -138,7 +142,7 @@ export function mayCompleteAction(
   maxObservationAgeMs = 30_000,
 ): boolean {
   if (!evidence || evidence.level !== "L2" || evidence.status !== "confirmed" ||
-      evidence.source !== "independent_observer") return false;
+      evidence.source !== "independent_observer" || !coreIssuedL2.has(evidence)) return false;
   if (!isValidEvidenceIdentity(expectedIdentity) ||
       !isValidEvidenceIdentity(evidence.identity) ||
       !sameEvidenceIdentity(evidence.identity, expectedIdentity)) return false;
