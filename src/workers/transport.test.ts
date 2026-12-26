@@ -38,8 +38,16 @@ function mockRequest(statusCode = 200, body: Uint8Array = Buffer.from(JSON.strin
   };
 }
 
-test("sends an authorized command through HTTPS with a validated, pinned DNS answer", async () => {
+test("pins the first validated DNS answer and never performs a second resolution", async () => {
   let resolvedHost = "";
+  let resolutionCalls = 0;
+  // A second lookup would return a private address, simulating DNS rebinding.
+  const rebindingResolver = (async () => {
+    resolutionCalls += 1;
+    return resolutionCalls === 1
+      ? [{ address: "1.1.1.1", family: 4 }]
+      : [{ address: "127.0.0.1", family: 4 }];
+  }) as unknown as typeof lookup;
   const request = async (url: URL, options: import("node:https").RequestOptions, payload: string) => {
     assert.equal(url.hostname, "worker.example.test");
     assert.equal(options.method, "POST");
@@ -57,8 +65,9 @@ test("sends an authorized command through HTTPS with a validated, pinned DNS ans
     });
     return { statusCode: 200, headers: { "content-length": String(Buffer.byteLength(JSON.stringify(result))) }, body: Buffer.from(JSON.stringify(result)) };
   };
-  const outcome = await sendWorkerCommandWithDependencies(command, config, { request, resolver: publicResolver });
+  const outcome = await sendWorkerCommandWithDependencies(command, config, { request, resolver: rebindingResolver });
   assert.equal(resolvedHost, "1.1.1.1");
+  assert.equal(resolutionCalls, 1);
   assert.equal(outcome.ok, true);
   if (outcome.ok) assert.equal(outcome.result.status, "completed");
 });
