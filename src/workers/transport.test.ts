@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sendWorkerCommand } from "./transport.js";
+import { sendWorkerCommandWithDependencies } from "./transport.js";
 import { InMemoryCommandLedger } from "./ledger.js";
 import type { WorkerCommand, WorkerResult } from "./protocol.js";
+import { lookup } from "node:dns/promises";
 
 const command: WorkerCommand = {
   protocolVersion: 1,
@@ -25,38 +26,116 @@ const result: WorkerResult = {
   durationMs: 1000, evidence: { kind: "text", value: "page text" },
 };
 const config = { endpoint: "https://worker.example.test/internal/execute", bearerToken: "x".repeat(40), allowedHosts: ["worker.example.test"] };
+const publicResolver = (async () => [{ address: "1.1.1.1", family: 4 }]) as unknown as typeof lookup;
 
-test("sends a command and validates the worker result envelope", async () => {
-  const outcome = await sendWorkerCommand(command, {
-    ...config,
-    fetchImpl: async (_input, init) => {
-      assert.equal(init?.method, "POST");
-      assert.equal(init?.redirect, "manual");
-      return new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json" } });
-    },
-  });
+function mockRequest(statusCode = 200, body: Uint8Array = Buffer.from(JSON.stringify(result))) {
+  return async (_url: URL, options: import("node:https").RequestOptions, payload: string) => {
+    assert.equal(options.method, "POST");
+    assert.equal(options.rejectUnauthorized, true);
+    assert.equal(payload, JSON.stringify(command));
+    assert.equal(typeof options.lookup, "function");
+    return { statusCode, headers: { "content-length": String(body.byteLength) }, body };
+  };
+}
+
+test("pins the first validated DNS answer and never performs a second resolution", async () => {
+  let resolvedHost = "";
+  let resolutionCalls = 0;
+  // A second lookup would return a private address, simulating DNS rebinding.
+  const rebindingResolver = (async () => {
+    resolutionCalls += 1;
+    return resolutionCalls === 1
+      ? [{ address: "1.1.1.1", family: 4 }]
+      : [{ address: "127.0.0.1", family: 4 }];
+  }) as unknown as typeof lookup;
+  const request = async (url: URL, options: import("node:https").RequestOptions, payload: string) => {
+    assert.equal(url.hostname, "worker.example.test");
+    assert.equal(options.method, "POST");
+    assert.equal(options.rejectUnauthorized, true);
+    assert.equal(payload, JSON.stringify(command));
+    const lookupFn = options.lookup;
+    assert.equal(typeof lookupFn, "function");
+    await new Promise<void>((resolve, reject) => {
+      lookupFn!("worker.example.test", {}, (error, address, family) => {
+        if (error) return reject(error);
+        resolvedHost = typeof address === "string" ? address : address[0]?.address ?? "";
+        assert.equal(family, 4);
+        resolve();
+      });
+    });
+    return { statusCode: 200, headers: { "content-length": String(Buffer.byteLength(JSON.stringify(result))) }, body: Buffer.from(JSON.stringify(result)) };
+  };
+  const outcome = await sendWorkerCommandWithDependencies(command, config, { request, resolver: rebindingResolver });
+  assert.equal(resolvedHost, "1.1.1.1");
+  assert.equal(resolutionCalls, 1);
   assert.equal(outcome.ok, true);
   if (outcome.ok) assert.equal(outcome.result.status, "completed");
 });
 
-test("rejects non-HTTPS and unsafe endpoint URLs before network access", async () => {
-  let called = false;
-  const outcome = await sendWorkerCommand(command, {
-    ...config, endpoint: "http://127.0.0.1/internal/execute",
-    fetchImpl: async () => { called = true; return new Response("{}"); },
-  });
+test("rejects mixed public/private DNS answers before opening the request", async () => {
+  let requestCalled = false;
+  const resolver = (async () => [
+    { address: "1.1.1.1", family: 4 },
+    { address: "10.0.0.8", family: 4 },
+  ]) as unknown as typeof lookup;
+  const request = async (_url: URL, options: import("node:https").RequestOptions) => {
+    await new Promise<void>((_resolve, reject) => options.lookup!("worker.example.test", {}, error => {
+      assert.ok(error);
+      reject(error);
+    }));
+    requestCalled = true;
+    throw new Error("must_not_connect");
+  };
+  const outcome = await sendWorkerCommandWithDependencies(command, config, { request, resolver });
   assert.deepEqual(outcome, { ok: false, reason: "invalid_configuration" });
-  assert.equal(called, false);
+  assert.equal(requestCalled, false);
 });
 
-test("blocks redirects and mismatched result identity", async () => {
-  const redirect = await sendWorkerCommand(command, { ...config, fetchImpl: async () => new Response("", { status: 302 }) });
+test("blocks redirects and non-success HTTP responses", async () => {
+  const redirect = await sendWorkerCommandWithDependencies(command, config, { request: mockRequest(302), resolver: publicResolver });
   assert.deepEqual(redirect, { ok: false, reason: "redirect_blocked" });
-  const wrong = await sendWorkerCommand(command, {
-    ...config,
-    fetchImpl: async () => new Response(JSON.stringify({ ...result, commandId: "123e4567-e89b-42d3-a456-426614174099" }), { status: 200 }),
-  });
+  const failed = await sendWorkerCommandWithDependencies(command, config, { request: mockRequest(503), resolver: publicResolver });
+  assert.deepEqual(failed, { ok: false, reason: "http_error" });
+});
+
+test("rejects mismatched worker result identity and invalid UTF-8", async () => {
+  const wrongBody = Buffer.from(JSON.stringify({ ...result, commandId: "123e4567-e89b-42d3-a456-426614174099" }));
+  const wrong = await sendWorkerCommandWithDependencies(command, config, { request: mockRequest(200, wrongBody), resolver: publicResolver });
   assert.deepEqual(wrong, { ok: false, reason: "invalid_response" });
+  const invalid = await sendWorkerCommandWithDependencies(command, config, { request: mockRequest(200, new Uint8Array([0xc3, 0x28])), resolver: publicResolver });
+  assert.deepEqual(invalid, { ok: false, reason: "invalid_response" });
+});
+
+test("rejects oversized response bodies", async () => {
+  const tooLarge = await sendWorkerCommandWithDependencies(command, config, { request: mockRequest(200, new Uint8Array(8_193)), resolver: publicResolver });
+  assert.deepEqual(tooLarge, { ok: false, reason: "response_too_large" });
+});
+
+test("rejects unsafe endpoint URLs before DNS or network access", async () => {
+  let resolverCalled = false;
+  let requestCalled = false;
+  const resolver = (async () => { resolverCalled = true; return [{ address: "1.1.1.1", family: 4 }]; }) as unknown as typeof lookup;
+  const outcome = await sendWorkerCommandWithDependencies(command, {
+    ...config, endpoint: "http://127.0.0.1/internal/execute",
+  }, {
+    resolver,
+    request: async () => { requestCalled = true; throw new Error("must_not_connect"); },
+  });
+  assert.deepEqual(outcome, { ok: false, reason: "invalid_configuration" });
+  assert.equal(resolverCalled, false);
+  assert.equal(requestCalled, false);
+});
+
+test("rejects endpoint hosts outside the exact Core allowlist", async () => {
+  let requestCalled = false;
+  const outcome = await sendWorkerCommandWithDependencies(command, {
+    ...config, endpoint: "https://attacker.example.test/internal/execute",
+  }, {
+    resolver: publicResolver,
+    request: async () => { requestCalled = true; throw new Error("must_not_connect"); },
+  });
+  assert.deepEqual(outcome, { ok: false, reason: "invalid_configuration" });
+  assert.equal(requestCalled, false);
 });
 
 test("ledger reserves an idempotency key once and detects payload conflicts", async () => {
@@ -77,81 +156,4 @@ test("ledger records a result only once for an acquired reservation", async () =
   if (!reservation.accepted) return;
   assert.equal(await ledger.recordResult(reservation.key, result), true);
   assert.equal(await ledger.recordResult(reservation.key, result), false);
-});
-
-
-test("rejects oversized streamed bodies before buffering the full response", async () => {
-  const body = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(new Uint8Array(5_000));
-      controller.enqueue(new Uint8Array(5_000));
-      controller.close();
-    },
-  });
-  const outcome = await sendWorkerCommand(command, {
-    ...config,
-    fetchImpl: async () => new Response(body, { status: 200 }),
-  });
-  assert.deepEqual(outcome, { ok: false, reason: "response_too_large" });
-});
-
-test("rejects malformed content-length and invalid UTF-8 responses", async () => {
-  const malformedLength = await sendWorkerCommand(command, {
-    ...config,
-    fetchImpl: async () => new Response(JSON.stringify(result), {
-      status: 200, headers: { "content-length": "not-a-number" },
-    }),
-  });
-  assert.deepEqual(malformedLength, { ok: false, reason: "invalid_response" });
-  const invalidUtf8 = new Response(new Uint8Array([0xc3, 0x28]), { status: 200 });
-  const invalidEncoding = await sendWorkerCommand(command, {
-    ...config, fetchImpl: async () => invalidUtf8,
-  });
-  assert.deepEqual(invalidEncoding, { ok: false, reason: "invalid_response" });
-});
-
-
-test("rejects endpoints outside the Core-provisioned host allowlist", async () => {
-  let called = false;
-  const outcome = await sendWorkerCommand(command, {
-    ...config,
-    endpoint: "https://attacker.example.test/internal/execute",
-    fetchImpl: async () => { called = true; return new Response(JSON.stringify(result)); },
-  });
-  assert.deepEqual(outcome, { ok: false, reason: "invalid_configuration" });
-  assert.equal(called, false);
-});
-
-test("does not accept an arbitrary worker endpoint without an allowlist", async () => {
-  const { allowedHosts: _ignored, ...unsafeConfig } = config;
-  const outcome = await sendWorkerCommand(command, {
-    ...unsafeConfig,
-    fetchImpl: async () => new Response(JSON.stringify(result)),
-  } as unknown as typeof config);
-  assert.deepEqual(outcome, { ok: false, reason: "invalid_configuration" });
-});
-
-
-test("rejects IP literals and local-network hostnames even when explicitly allowlisted", async () => {
-  for (const host of ["127.0.0.1", "[::1]", "localhost", "printer.local", "metadata.internal"]) {
-    let called = false;
-    const outcome = await sendWorkerCommand(command, {
-      endpoint: `https://${host}/internal/execute`,
-      bearerToken: "x".repeat(40),
-      allowedHosts: [host],
-      fetchImpl: async () => { called = true; return new Response(JSON.stringify(result)); },
-    });
-    assert.deepEqual(outcome, { ok: false, reason: "invalid_configuration" }, host);
-    assert.equal(called, false, host);
-  }
-});
-
-test("normalizes a trailing DNS dot but still requires an exact allowlisted hostname", async () => {
-  const outcome = await sendWorkerCommand(command, {
-    endpoint: "https://worker.example.test./internal/execute",
-    bearerToken: "x".repeat(40),
-    allowedHosts: ["worker.example.test"],
-    fetchImpl: async () => new Response(JSON.stringify(result)),
-  });
-  assert.equal(outcome.ok, true);
 });

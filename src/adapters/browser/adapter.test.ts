@@ -4,6 +4,8 @@ import { BrowserWorkerAdapter } from "./adapter.js";
 import { InMemoryCommandLedger } from "../../workers/ledger.js";
 import { issueCoreAuthorizationProof } from "../../engine/authorization-capability.js";
 import type { RegisteredWorker } from "../../workers/registry.js";
+import type { WorkerCommand, WorkerResult } from "../../workers/protocol.js";
+import type { WorkerTransportConfig, WorkerTransportOutcome } from "../../workers/transport.js";
 
 const now = Date.parse("2026-12-21T05:00:00.000Z");
 const worker: RegisteredWorker = {
@@ -23,55 +25,59 @@ const action = {
   command: "navigate",
   parameters: { url: "https://docs.example.test/" },
 };
+const transport: WorkerTransportConfig = {
+  endpoint: "https://worker.example.test/internal/execute",
+  bearerToken: "x".repeat(40),
+  allowedHosts: ["worker.example.test"],
+};
+
+function workerOutcome(command: WorkerCommand, status: WorkerResult["status"] = "completed"): WorkerTransportOutcome {
+  const result: WorkerResult = {
+    protocolVersion: 1,
+    commandId: command.commandId,
+    workerId: command.workerId,
+    actionDigest: command.actionDigest,
+    status,
+    startedAt: "2026-12-21T05:00:01.000Z",
+    finishedAt: status === "accepted" ? "2026-12-21T05:00:01.000Z" : "2026-12-21T05:00:02.000Z",
+    durationMs: status === "accepted" ? 0 : 1000,
+    ...(status === "completed" ? { evidence: { kind: "text" as const, value: "CARLYX test page" } } : {}),
+  };
+  return { ok: true, result };
+}
 
 test("bridges an authorized navigation action to browser.extract_text and returns evidence", async () => {
-  let sent: unknown;
+  let sent: WorkerCommand | undefined;
   const adapter = new BrowserWorkerAdapter({
     workers: () => [worker],
     now: () => now,
     ledger: new InMemoryCommandLedger(),
-    transport: () => ({
-      endpoint: "https://worker.example.test/internal/execute",
-      bearerToken: "x".repeat(40),
-      allowedHosts: ["worker.example.test"],
-      fetchImpl: async (_input, init) => {
-        sent = JSON.parse(String(init?.body));
-        const command = sent as { commandId: string; workerId: string; actionDigest: string };
-        return new Response(JSON.stringify({
-          protocolVersion: 1,
-          commandId: command.commandId,
-          workerId: command.workerId,
-          actionDigest: command.actionDigest,
-          status: "completed",
-          startedAt: "2026-12-21T05:00:01.000Z",
-          finishedAt: "2026-12-21T05:00:02.000Z",
-          durationMs: 1000,
-          evidence: { kind: "text", value: "CARLYX test page" },
-        }), { status: 200, headers: { "content-type": "application/json" } });
-      },
-    }),
+    transport: () => transport,
+    send: async command => {
+      sent = command;
+      return workerOutcome(command);
+    },
   });
   const result = await adapter.execute(action);
   assert.equal(result.accepted, true);
   assert.deepEqual(result.evidence, { kind: "text", value: "CARLYX test page" });
-  assert.equal((sent as { command: string }).command, "browser.extract_text");
-  assert.equal((sent as { requiredScopes: string[] }).requiredScopes[0], "browser.read");
+  assert.equal(sent?.command, "browser.extract_text");
+  assert.deepEqual(sent?.requiredScopes, ["browser.read"]);
+  assert.deepEqual(sent?.parameters, { url: "https://docs.example.test/", maxTextBytes: 4096 });
 });
 
 test("does not dispatch unsupported commands or malformed navigation parameters", async () => {
+  let called = false;
   const adapter = new BrowserWorkerAdapter({
     workers: () => [worker],
     now: () => now,
     ledger: new InMemoryCommandLedger(),
-    transport: () => ({
-      endpoint: "https://worker.example.test/internal/execute",
-      bearerToken: "x".repeat(40),
-      allowedHosts: ["worker.example.test"],
-      fetchImpl: async () => { throw new Error("network_must_not_be_called"); },
-    }),
+    transport: () => transport,
+    send: async command => { called = true; return workerOutcome(command); },
   });
   assert.equal((await adapter.execute({ ...action, command: "delete_account" })).accepted, false);
   assert.equal((await adapter.execute({ ...action, parameters: { url: "https://docs.example.test/", extra: true } })).accepted, false);
+  assert.equal(called, false);
 });
 
 test("does not report completion when a worker only acknowledges acceptance", async () => {
@@ -79,26 +85,13 @@ test("does not report completion when a worker only acknowledges acceptance", as
     workers: () => [worker],
     now: () => now,
     ledger: new InMemoryCommandLedger(),
-    transport: () => ({
-      endpoint: "https://worker.example.test/internal/execute",
-      bearerToken: "x".repeat(40),
-      allowedHosts: ["worker.example.test"],
-      fetchImpl: async (_input, init) => {
-        const command = JSON.parse(String(init?.body)) as { commandId: string; workerId: string; actionDigest: string };
-        return new Response(JSON.stringify({
-          protocolVersion: 1, commandId: command.commandId, workerId: command.workerId,
-          actionDigest: command.actionDigest, status: "accepted",
-          startedAt: "2026-12-21T05:00:01.000Z", finishedAt: "2026-12-21T05:00:01.000Z",
-          durationMs: 0,
-        }), { status: 200 });
-      },
-    }),
+    transport: () => transport,
+    send: async command => workerOutcome(command, "accepted"),
   });
   const result = await adapter.execute(action);
   assert.equal(result.accepted, false);
   assert.equal(result.reason, "worker_acknowledged_but_not_completed");
 });
-
 
 test("rejects a fabricated or mismatched Core authorization proof before network I/O", async () => {
   let called = false;
@@ -106,12 +99,8 @@ test("rejects a fabricated or mismatched Core authorization proof before network
     workers: () => [worker],
     now: () => now,
     ledger: new InMemoryCommandLedger(),
-    transport: () => ({
-      endpoint: "https://worker.example.test/internal/execute",
-      bearerToken: "x".repeat(40),
-      allowedHosts: ["worker.example.test"],
-      fetchImpl: async () => { called = true; throw new Error("network_must_not_be_called"); },
-    }),
+    transport: () => transport,
+    send: async command => { called = true; return workerOutcome(command); },
   });
   const forged = { ...action, authorizationProof: Object.freeze({}) };
   const result = await adapter.execute(forged);
@@ -125,12 +114,8 @@ test("rejects a valid proof when action identity or digest is changed", async ()
     workers: () => [worker],
     now: () => now,
     ledger: new InMemoryCommandLedger(),
-    transport: () => ({
-      endpoint: "https://worker.example.test/internal/execute",
-      bearerToken: "x".repeat(40),
-      allowedHosts: ["worker.example.test"],
-      fetchImpl: async () => { throw new Error("network_must_not_be_called"); },
-    }),
+    transport: () => transport,
+    send: async command => workerOutcome(command),
   });
   const changed = { ...action, actionDigest: "sha256:" + "b".repeat(64) };
   const result = await adapter.execute(changed);
