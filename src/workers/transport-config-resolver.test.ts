@@ -13,24 +13,40 @@ const worker: RegisteredWorker = {
 };
 const token = "A".repeat(43);
 const endpoint = "https://worker.example.com/internal/execute";
+const now = Date.parse(worker.lastSeenAt) + 10_000;
+
+function providers(overrides: {
+  endpointProvider?: { resolve: (worker: RegisteredWorker) => Promise<{ endpoint: string; allowedHosts: readonly string[] } | null> };
+  secretProvider?: { getBearerToken: (workerId: string) => Promise<string | null> };
+} = {}) {
+  return {
+    endpoints: overrides.endpointProvider ?? {
+      async resolve() { return { endpoint, allowedHosts: ["worker.example.com"] }; },
+    },
+    secrets: overrides.secretProvider ?? { async getBearerToken() { return token; } },
+    now: () => now,
+  };
+}
 
 test("resolves ephemeral transport config from Core endpoint metadata and secret provider", async () => {
   const calls = { endpoint: 0, secret: 0 };
   const resolve = createWorkerTransportConfigResolver({
-    endpoints: {
-      async resolve(input) {
-        calls.endpoint++;
-        assert.equal(input.id, worker.id);
-        return { endpoint, allowedHosts: ["worker.example.com"] };
+    ...providers({
+      endpointProvider: {
+        async resolve(input) {
+          calls.endpoint++;
+          assert.equal(input.id, worker.id);
+          return { endpoint, allowedHosts: ["worker.example.com"] };
+        },
       },
-    },
-    secrets: {
-      async getBearerToken(workerId) {
-        calls.secret++;
-        assert.equal(workerId, worker.id);
-        return token;
+      secretProvider: {
+        async getBearerToken(workerId) {
+          calls.secret++;
+          assert.equal(workerId, worker.id);
+          return token;
+        },
       },
-    },
+    }),
   });
 
   const config = await resolve(worker);
@@ -46,8 +62,7 @@ test("resolves ephemeral transport config from Core endpoint metadata and secret
 test("does not request a secret when worker is not eligible", async () => {
   let secretCalls = 0;
   const resolve = createWorkerTransportConfigResolver({
-    endpoints: { async resolve() { return { endpoint, allowedHosts: ["worker.example.com"] }; } },
-    secrets: { async getBearerToken() { secretCalls++; return token; } },
+    ...providers({ secretProvider: { async getBearerToken() { secretCalls++; return token; } } }),
   });
 
   assert.equal(await resolve({ ...worker, state: "revoked" }), null);
@@ -56,15 +71,29 @@ test("does not request a secret when worker is not eligible", async () => {
   assert.equal(secretCalls, 0);
 });
 
+test("does not request a secret for stale, invalid, or implausibly future heartbeat", async () => {
+  let secretCalls = 0;
+  const resolve = createWorkerTransportConfigResolver({
+    ...providers({ secretProvider: { async getBearerToken() { secretCalls++; return token; } } }),
+  });
+
+  assert.equal(await resolve({ ...worker, lastSeenAt: new Date(now - 90_001).toISOString() }), null);
+  assert.equal(await resolve({ ...worker, lastSeenAt: "not-a-date" }), null);
+  assert.equal(await resolve({ ...worker, lastSeenAt: new Date(now + 30_001).toISOString() }), null);
+  assert.equal(secretCalls, 0);
+});
+
 test("fails closed when Core endpoint metadata is missing or mismatched", async () => {
   let secretCalls = 0;
   const resolve = createWorkerTransportConfigResolver({
-    endpoints: {
-      async resolve() {
-        return { endpoint: "https://attacker.example.net/internal/execute", allowedHosts: ["worker.example.com"] };
+    ...providers({
+      endpointProvider: {
+        async resolve() {
+          return { endpoint: "https://attacker.example.net/internal/execute", allowedHosts: ["worker.example.com"] };
+        },
       },
-    },
-    secrets: { async getBearerToken() { secretCalls++; return token; } },
+      secretProvider: { async getBearerToken() { secretCalls++; return token; } },
+    }),
   });
 
   assert.equal(await resolve(worker), null);
@@ -80,8 +109,9 @@ test("rejects endpoint paths, credentials, query strings and non-HTTPS schemes",
   ];
   for (const value of unsafe) {
     const resolve = createWorkerTransportConfigResolver({
-      endpoints: { async resolve() { return { endpoint: value, allowedHosts: ["worker.example.com"] }; } },
-      secrets: { async getBearerToken() { return token; } },
+      ...providers({
+        endpointProvider: { async resolve() { return { endpoint: value, allowedHosts: ["worker.example.com"] }; } },
+      }),
     });
     assert.equal(await resolve(worker), null, value);
   }
@@ -90,8 +120,7 @@ test("rejects endpoint paths, credentials, query strings and non-HTTPS schemes",
 test("rejects malformed or missing credentials without exposing them", async () => {
   for (const invalid of [null, "", "short", "A".repeat(42), "A".repeat(44), "A".repeat(42) + "!"]) {
     const resolve = createWorkerTransportConfigResolver({
-      endpoints: { async resolve() { return { endpoint, allowedHosts: ["worker.example.com"] }; } },
-      secrets: { async getBearerToken() { return invalid; } },
+      ...providers({ secretProvider: { async getBearerToken() { return invalid; } } }),
     });
     assert.equal(await resolve(worker), null);
   }
@@ -99,22 +128,23 @@ test("rejects malformed or missing credentials without exposing them", async () 
 
 test("fails closed when either trusted provider throws", async () => {
   const endpointFailure = createWorkerTransportConfigResolver({
-    endpoints: { async resolve() { throw new Error("private endpoint provider detail"); } },
-    secrets: { async getBearerToken() { return token; } },
+    ...providers({ endpointProvider: { async resolve() { throw new Error("private endpoint provider detail"); } } }),
   });
   assert.equal(await endpointFailure(worker), null);
 
   const secretFailure = createWorkerTransportConfigResolver({
-    endpoints: { async resolve() { return { endpoint, allowedHosts: ["worker.example.com"] }; } },
-    secrets: { async getBearerToken() { throw new Error("private secret provider detail"); } },
+    ...providers({ secretProvider: { async getBearerToken() { throw new Error("private secret provider detail"); } } }),
   });
   assert.equal(await secretFailure(worker), null);
 });
 
-test("rejects unsafe resolver timeout configuration", () => {
+test("rejects unsafe resolver timeout and heartbeat bounds", () => {
   assert.throws(() => createWorkerTransportConfigResolver({
-    endpoints: { async resolve() { return null; } },
-    secrets: { async getBearerToken() { return null; } },
+    ...providers(),
     timeoutMs: 100,
   }), /worker_transport_timeout_invalid/);
+  assert.throws(() => createWorkerTransportConfigResolver({
+    ...providers(),
+    maxHeartbeatAgeMs: 500_000,
+  }), /worker_heartbeat_age_invalid/);
 });
