@@ -35,12 +35,18 @@ test("PostgreSQL resume approvals are actor-bound, digest-bound, expiring and si
     rationale:"Independent evidence review confirms no worker execution occurred.",decidedAt:issuedAt};
   assert.deepEqual(await new PostgresOperatorAuditStore(pool).recordDecision(decision,now),{recorded:true});
   const store=new PostgresResumeApprovalStore(pool), approvalId=randomUUID();
-  const issue={approvalId,ledgerKey,decisionId,actorId,actionDigest,payloadDigest,
+  const issue={approvalId,ledgerKey,decisionId,actorId,commandId,workerId,missionId,actionDigest,payloadDigest,
     verifiedEvidenceDigests:[evidenceDigest],issuedAt,expiresAt};
   const wrongEvidence = await store.issue({...issue,verifiedEvidenceDigests:[sha("wrong")]});
   assert.equal(wrongEvidence.issued ? "issued" : wrongEvidence.reason,"evidence_set_mismatch");
   const wrongActor = await store.issue({...issue,actorId:workerId});
   assert.equal(wrongActor.issued ? "issued" : wrongActor.reason,"decision_not_authorized");
+  const wrongCommand = await store.issue({...issue,commandId:randomUUID()});
+  assert.equal(wrongCommand.issued ? "issued" : wrongCommand.reason,"ledger_not_resumable");
+  const wrongWorker = await store.issue({...issue,workerId:randomUUID()});
+  assert.equal(wrongWorker.issued ? "issued" : wrongWorker.reason,"ledger_not_resumable");
+  const wrongMission = await store.issue({...issue,missionId:randomUUID()});
+  assert.equal(wrongMission.issued ? "issued" : wrongMission.reason,"ledger_not_resumable");
   assert.equal((await store.issue(issue)).issued,true);
   const duplicateApproval = await store.issue({...issue,approvalId:randomUUID()});
   assert.equal(duplicateApproval.issued ? "issued" : duplicateApproval.reason,"approval_already_exists");
