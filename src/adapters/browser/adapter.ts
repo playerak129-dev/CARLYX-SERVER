@@ -2,13 +2,16 @@ import type { AdapterStatus, ApprovedAction, EnvironmentAdapter } from "../types
 import type { RegisteredWorker } from "../../workers/registry.js";
 import { prepareWorkerDispatch } from "../../workers/dispatcher.js";
 import type { CommandLedger } from "../../workers/ledger.js";
-import { sendWorkerCommand, type WorkerTransportConfig } from "../../workers/transport.js";
+import { sendWorkerCommand, type WorkerTransportConfig, type WorkerTransportOutcome } from "../../workers/transport.js";
+import type { WorkerCommand } from "../../workers/protocol.js";
 
 export interface BrowserWorkerAdapterOptions {
   workers(): Promise<readonly RegisteredWorker[]> | readonly RegisteredWorker[];
   transport(worker: RegisteredWorker): WorkerTransportConfig | null;
   ledger: CommandLedger;
   now?: () => number;
+  /** Test seam; production uses the hardened HTTPS transport by default. */
+  send?: (command: WorkerCommand, config: WorkerTransportConfig) => Promise<WorkerTransportOutcome>;
 }
 
 /**
@@ -63,7 +66,7 @@ export class BrowserWorkerAdapter implements EnvironmentAdapter {
     const reservation = await this.options.ledger.reserve(prepared.command);
     if (!reservation.accepted) return { accepted: false, reason: reservation.reason };
 
-    const outcome = await sendWorkerCommand(prepared.command, config);
+    const outcome = await (this.options.send ?? sendWorkerCommand)(prepared.command, config);
     if (!outcome.ok) {
       // Keep the reservation unresolved. A timeout/network error may mean the
       // worker executed the command; recovery must reconcile before retrying.
