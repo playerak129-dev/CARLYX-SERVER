@@ -35,3 +35,10 @@ The durable reservation is committed before transport resolution and network I/O
 A worker's accepted acknowledgement is persisted as ledger status accepted, without a terminal result or completion timestamp. It is not treated as completed work; recovery policy requires reconciliation. Terminal results are successful only when the ledger confirms persistence.
 
 Before production wiring, Core still needs a reviewed action-to-dispatch integration, a trusted secret resolver, staging tests against the reviewed database schema, and independent verification of worker evidence. No worker dispatch route, automatic execution loop, production migration, or deployment is enabled by this service.
+
+
+## Trusted outbound credential resolution
+
+The transport configuration resolver combines Core-provisioned endpoint metadata with a separate injected secret provider. It accepts only ready browser workers, requires the endpoint hostname to match its single exact allowlist entry, and enforces HTTPS plus the fixed /internal/execute path. The opaque worker bearer credential is retrieved on demand, validated for the provisioned token format, and returned only in ephemeral in-memory transport configuration. The resolver does not cache or persist credentials and fails closed when metadata, credentials, or either provider is unavailable.
+
+No concrete secret manager is selected or connected by this module. Production wiring must inject the hosting platform's secret manager, establish a documented rotation/revocation process, and test that secrets are never emitted in logs, API responses, traces, or error messages. The resolver remains unwired; this change does not activate worker dispatch.
