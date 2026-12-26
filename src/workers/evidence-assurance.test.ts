@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   mayCompleteAction,
   createCoreBrowserVerifier,
+  evaluateBrowserNavigationPostcondition,
   recordIntegrityVerification,
   recordWorkerClaim,
   sameEvidenceIdentity,
@@ -206,4 +207,29 @@ test("Core verifier rejects non-HTTPS targets and incomplete document observatio
   assert.equal(await verifier.verifyNavigation({ identity, expectedUrl: "http://docs.example.test/" }), null);
   assert.equal(await verifier.verifyNavigation({ identity, expectedUrl: "https://docs.example.test/" }), null);
   assert.equal(observed, 1);
+});
+
+test("typed browser navigation postcondition requires exact HTTPS URL and ready document", () => {
+  const postcondition = {
+    kind: "browser_navigation" as const,
+    expectedUrl: "https://docs.example.test/guide",
+    requireDocumentReady: true as const,
+  };
+  const observation = {
+    observerId: "core-isolated-browser-1",
+    observationRef: "observation:typed-postcondition",
+    observedAt: new Date(now - 1_000).toISOString(),
+    finalUrl: "https://docs.example.test/guide#section",
+    documentReady: true,
+  };
+  assert.equal(evaluateBrowserNavigationPostcondition(postcondition, observation), true);
+  assert.equal(evaluateBrowserNavigationPostcondition(postcondition, {
+    ...observation, finalUrl: "https://attacker.example.test/",
+  }), false);
+  assert.equal(evaluateBrowserNavigationPostcondition(postcondition, {
+    ...observation, documentReady: false,
+  }), false);
+  assert.equal(evaluateBrowserNavigationPostcondition(postcondition, {
+    ...observation, finalUrl: "http://docs.example.test/guide",
+  }), false);
 });
