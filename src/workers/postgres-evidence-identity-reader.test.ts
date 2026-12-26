@@ -41,7 +41,7 @@ test("reads the complete durable identity by command ID only", async () => {
   assert.deepEqual(values, [identity.commandId]);
 });
 
-test("returns null when the durable tuple differs from the requested tuple", async () => {
+test("returns the durable tuple unchanged so the Core verifier can detect substitution", async () => {
   const pool = {
     query: async () => ({
       rowCount: 1,
