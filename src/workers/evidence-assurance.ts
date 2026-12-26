@@ -1,9 +1,9 @@
 /**
  * Phase 5F / F1: explicit evidence assurance levels.
  *
- * This module is a policy contract, not an independent verifier. L2 must only be
- * produced by the future Core-owned independent verification implementation.
- * Worker-provided values must never be promoted to L2 by this module.
+ * This module contains the assurance policy and Core-owned verifier orchestration.
+ * L2 is issued only after durable identity lookup and a trusted independent observer.
+ * The observer and ledger adapters remain injected dependencies, not production wiring.
  */
 export type EvidenceAssuranceLevel = "L0" | "L1" | "L2";
 
@@ -132,8 +132,7 @@ export function recordIntegrityVerification(
 
 /**
  * Completion gate. L0 and L1 are deliberately non-terminal. L2 is accepted only
- * when it carries an independent observer and a concrete functional postcondition.
- * The future verifier must be the sole producer of L2 values.
+ * when it was issued by createCoreBrowserVerifier after independent observation.
  */
 export function mayCompleteAction(
   evidence: EvidenceAssurance,
