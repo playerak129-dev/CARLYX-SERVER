@@ -178,6 +178,12 @@ export interface IndependentBrowserObserver {
   }): Promise<IndependentBrowserObservation | null>;
 }
 
+export interface BrowserNavigationPostcondition {
+  kind: "browser_navigation";
+  expectedUrl: string;
+  requireDocumentReady: true;
+}
+
 export interface CoreBrowserVerifier {
   verifyNavigation(input: {
     identity: EvidenceIdentity;
@@ -202,6 +208,23 @@ function canonicalNavigationUrl(raw: string): string | null {
 }
 
 /**
+ * Functional postcondition for the first supported browser action.
+ * Navigation is confirmed only when the independent observation reports the
+ * exact normalized HTTPS destination and a ready document.
+ */
+export function evaluateBrowserNavigationPostcondition(
+  postcondition: BrowserNavigationPostcondition,
+  observation: IndependentBrowserObservation,
+): boolean {
+  if (!postcondition || postcondition.kind !== "browser_navigation" ||
+      postcondition.requireDocumentReady !== true || !observation ||
+      observation.documentReady !== true) return false;
+  const expected = canonicalNavigationUrl(postcondition.expectedUrl);
+  const actual = canonicalNavigationUrl(observation.finalUrl);
+  return expected !== null && actual !== null && actual === expected;
+}
+
+/**
  * Core-only issuer. The trusted composition root must inject a durable ledger
  * reader and an observer backed by a separate, isolated browser context. This
  * factory does not implement or deploy that observer.
@@ -223,7 +246,12 @@ export function createCoreBrowserVerifier(dependencies: {
   return {
     async verifyNavigation(input) {
       if (!input || !isValidEvidenceIdentity(input.identity)) return null;
-      const expectedUrl = canonicalNavigationUrl(input.expectedUrl);
+      const postcondition: BrowserNavigationPostcondition = {
+        kind: "browser_navigation",
+        expectedUrl: input.expectedUrl,
+        requireDocumentReady: true,
+      };
+      const expectedUrl = canonicalNavigationUrl(postcondition.expectedUrl);
       if (!expectedUrl) return null;
 
       let durableIdentity: EvidenceIdentity | null;
@@ -248,10 +276,7 @@ export function createCoreBrowserVerifier(dependencies: {
           !OBSERVER_ID_PATTERN.test(observation.observerId) ||
           typeof observation.observationRef !== "string" ||
           !OBSERVATION_REF_PATTERN.test(observation.observationRef) ||
-          observation.documentReady !== true) return null;
-
-      const observedUrl = canonicalNavigationUrl(observation.finalUrl);
-      if (!observedUrl || observedUrl !== expectedUrl) return null;
+          !evaluateBrowserNavigationPostcondition(postcondition, observation)) return null;
       const observedAt = Date.parse(observation.observedAt);
       const currentTime = now();
       if (!Number.isSafeInteger(currentTime) || !Number.isFinite(observedAt) ||
