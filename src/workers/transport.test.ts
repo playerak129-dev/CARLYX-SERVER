@@ -79,7 +79,7 @@ test("rejects mixed public/private DNS answers before opening the request", asyn
   };
   const outcome = await sendWorkerCommandWithDependencies(command, config, { request, resolver });
   assert.deepEqual(outcome, { ok: false, reason: "invalid_configuration" });
-  assert.equal(requestCalled, true);
+  assert.equal(requestCalled, false);
 });
 
 test("blocks redirects and non-success HTTP responses", async () => {
