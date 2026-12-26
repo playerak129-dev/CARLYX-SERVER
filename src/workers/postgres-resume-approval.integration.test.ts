@@ -35,7 +35,7 @@ test("PostgreSQL resume approvals are actor-bound, digest-bound, expiring and si
     rationale:"Independent evidence review confirms no worker execution occurred.",decidedAt:issuedAt};
   assert.deepEqual(await new PostgresOperatorAuditStore(pool).recordDecision(decision,now),{recorded:true});
   const store=new PostgresResumeApprovalStore(pool), approvalId=randomUUID();
-  const issue={approvalId,ledgerKey,decisionId,actorId,actionDigest,payloadDigest,
+  const issue={approvalId,ledgerKey,decisionId,actorId,commandId,workerId,missionId,actionDigest,payloadDigest,
     verifiedEvidenceDigests:[evidenceDigest],issuedAt,expiresAt};
   const wrongEvidence = await store.issue({...issue,verifiedEvidenceDigests:[sha("wrong")]});
   assert.equal(wrongEvidence.issued ? "issued" : wrongEvidence.reason,"evidence_set_mismatch");
