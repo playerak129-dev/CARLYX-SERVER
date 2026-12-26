@@ -8,6 +8,7 @@ export interface ProvenanceEvidenceReader {
 export interface DurableApprovalIssuer {
   issue(input: {
     approvalId: string; ledgerKey: string; decisionId: string; actorId: string;
+    commandId: string; workerId: string; missionId: string;
     actionDigest: string; payloadDigest: string; verifiedEvidenceDigests: string[];
     issuedAt: string; expiresAt: string;
   }): Promise<IssueResumeApprovalResult>;
@@ -77,6 +78,8 @@ export async function issueApprovalFromVerifiedProvenance(
   const issued = await approvalStore.issue({
     approvalId: input.approvalId, ledgerKey: input.context.ledger.ledgerKey,
     decisionId: input.context.decisionId, actorId: input.context.actorId,
+    commandId: input.context.ledger.commandId, workerId: input.context.ledger.workerId,
+    missionId: input.context.ledger.missionId,
     actionDigest: input.context.ledger.actionDigest, payloadDigest: input.payloadDigest,
     verifiedEvidenceDigests: provenance.verifiedDigests,
     issuedAt: input.issuedAt, expiresAt: input.expiresAt,
