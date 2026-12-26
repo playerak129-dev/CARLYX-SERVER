@@ -1,6 +1,6 @@
 # Phase 5F — Independent Evidence Verification Contract
 
-Status: F1 and F2 code contracts are present on this draft branch. No isolated browser observer implementation, production ledger reader, MissionRunner wiring, durable L2 decision record, or live independent observation is implemented.
+Status: F1/F2 orchestration contracts and an F3 read-only PostgreSQL identity adapter are present on this draft branch. No isolated browser observer, MissionRunner wiring, durable L2 decision record, or live independent observation is implemented.
 
 ## Objective
 
@@ -14,7 +14,7 @@ A mission may be marked successful only when the requested outcome is independen
 | L1 — integrity/provenance verified | Evidence bytes, digest, source metadata, timestamps, and durable command identities are internally consistent. | Audit and investigation; must never complete an action by itself. |
 | L2 — independently confirmed | A Core-controlled verifier obtains an observation from a trust boundary independent of the executing worker and confirms the action's functional postcondition. | May complete an action only when all identity, freshness, policy, and functional checks pass. |
 
-The current provenance verifier establishes integrity and consistency of recorded provenance. It does not establish the truth of a worker claim. The current authorized-browser E2E test injects a verifier stub; it is not evidence of a production independent verifier.
+The provenance verifier establishes integrity and consistency of recorded provenance. It does not establish the truth of a worker claim. The authorized-browser E2E test injects a verifier stub; it is not evidence of a production independent verifier.
 
 ## Trust boundaries
 
@@ -38,7 +38,7 @@ The verifier must compare this tuple with Core's durable command ledger and the 
 
 ## Verification result contract
 
-Replace a bare boolean success decision with an explicit assurance result. The eventual implementation must distinguish:
+The assurance result distinguishes:
 
 - `level: "L0"` — worker claim only
 - `level: "L1"` — provenance/integrity checks passed
@@ -53,7 +53,7 @@ Only `status: "confirmed"` at L2 may satisfy mission completion. L0 and L1 are n
 
 ## Functional postconditions
 
-Verification must evaluate what the user asked to happen, not merely whether a worker returned successfully. Each supported action type needs a typed postcondition contract. For browser navigation, possible checks include the independently observed final URL/origin, document readiness, and a task-specific page condition. The exact criteria must be explicit and must not be inferred from worker-supplied claims.
+Verification must evaluate what the user asked to happen, not merely whether a worker returned successfully. Each supported action type needs a typed postcondition contract. For browser navigation, checks include the independently observed final URL, document readiness, and eventually a task-specific page condition. The exact criteria must be explicit and must not be inferred from worker-supplied claims.
 
 ## Durability and replay resistance
 
@@ -74,8 +74,8 @@ The final decision record must be durably stored and linked to the command ledge
 ## Implementation sequence
 
 - F1: encode assurance levels and typed verification result; preserve fail-closed behavior.
-- F2: define a Core-owned verifier interface and a separately trusted observation interface. (Contract and fail-closed orchestration factory added; real observer and ledger adapters remain pending.)
-- F3: bind all evidence and decisions to the full identity tuple.
+- F2: define a Core-owned verifier interface and a separately trusted observation interface. Contract and fail-closed orchestration factory added; real observer remains pending.
+- F3: bind all evidence and decisions to the full identity tuple. The read-only PostgreSQL adapter now resolves the six fields by unique command ID; it does not filter by caller-provided mission/action/worker/digest/key values. The verifier compares the returned tuple before observation. The adapter is tested with query-shape, substitution, absent-row, and ambiguous-row cases, but is not wired into production composition.
 - F4: implement typed functional postconditions for one browser action first.
 - F5: persist immutable verification decisions and evidence references.
 - F6: add adversarial tests and integrate only after Phase 5E identity-binding CI is actionable and green.
@@ -88,7 +88,6 @@ Phase 5F is not complete until a real independent observer (not a test stub) con
 
 Phase 5E PR #30 remains draft and its latest recorded CI run failed before any job steps or runner allocation were reported. The root cause is not established. Phase 5F work must remain isolated and unmerged until Phase 5E receives an actionable validation run and passes. No deployment, production migration, secret provisioning, or live external browser execution is authorized by this phase.
 
-
 ## F2 implementation note (draft, not production-wired)
 
 `createCoreBrowserVerifier` is a Core-side orchestration factory in `src/workers/evidence-assurance.ts`. It:
@@ -97,4 +96,8 @@ Phase 5E PR #30 remains draft and its latest recorded CI run failed before any j
 - requires an HTTPS target, exact normalized final URL match, document-ready confirmation, and a fresh observation;
 - creates a frozen L2 evidence object and registers that exact object in the module-private WeakSet used by the completion gate.
 
-The factory is deliberately not mounted in MissionRunner or any HTTP route. The injected observer must be a separate Core-controlled browser context and must not relay the executing worker's DOM, screenshot, URL claim, or session. The durable reader must query Core's authoritative command ledger. Tests use controlled fakes to validate the contract; they do not establish that either production dependency exists. The current browser worker is a separate execution service, not an independent observer.
+The factory is deliberately not mounted in MissionRunner or any HTTP route. The injected observer must be a separate Core-controlled browser context and must not relay the executing worker's DOM, screenshot, URL claim, or session. Tests use controlled fakes; they do not establish that production dependencies exist. The current browser worker is a separate execution service, not an independent observer.
+
+## F3 implementation note (adapter only)
+
+`PostgresDurableCommandIdentityReader` in `src/workers/postgres-evidence-identity-reader.ts` reads the immutable identity tuple from `carlyx_worker_command_ledger` using `command_id` as the sole lookup key. It validates the returned tuple and returns it without mutating the ledger. The Core verifier remains responsible for exact six-field comparison. This adapter is not yet selected in a production composition root and does not itself create an independent observer.
