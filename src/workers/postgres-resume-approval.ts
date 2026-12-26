@@ -120,8 +120,8 @@ export class PostgresResumeApprovalStore {
     try {
       await client.query("BEGIN");
       const selected = await client.query<DbApproval>(
-        `SELECT approval_id, ledger_key, decision_id, actor_id, action_digest, payload_digest,
-                issued_at, expires_at, consumed_at,
+        `SELECT a.approval_id, a.ledger_key, a.decision_id, a.actor_id, a.action_digest, a.payload_digest,
+                a.issued_at, a.expires_at, a.consumed_at,
                 l.command_id, l.worker_id, l.mission_id
          FROM carlyx_resume_approval a JOIN carlyx_worker_command_ledger l ON l.ledger_key=a.ledger_key
          WHERE a.approval_id=$1 FOR UPDATE OF a`, [input.approvalId]);
