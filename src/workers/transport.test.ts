@@ -70,7 +70,7 @@ test("rejects mixed public/private DNS answers before opening the request", asyn
     { address: "10.0.0.8", family: 4 },
   ]) as unknown as typeof lookup;
   const request = async (_url: URL, options: import("node:https").RequestOptions) => {
-    await new Promise<void>(resolve => options.lookup!("worker.example.test", {}, error => {
+    await new Promise<void>((_resolve, reject) => options.lookup!("worker.example.test", {}, error => {
       assert.ok(error);
       reject(error);
     }));
