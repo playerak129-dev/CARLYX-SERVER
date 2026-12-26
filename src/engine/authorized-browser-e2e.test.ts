@@ -37,7 +37,7 @@ const resolver = (async () => [
   { address: "1.1.1.1", family: 4 },
 ]) as unknown as typeof dnsLookup;
 
-function createHarness(approved: boolean) {
+function createHarness(approved: boolean, verifierAccepts = true) {
   const checkpoints = new Map<string, ExecutionCheckpoint>();
   const checkpointStore: CheckpointStore = {
     async save(checkpoint) {
@@ -117,7 +117,7 @@ function createHarness(approved: boolean) {
     },
     {
       async verify(input) {
-        const valid = input.accepted &&
+        const valid = verifierAccepts && input.accepted &&
           input.workerEvidence?.kind === "text" &&
           input.workerEvidence.value.includes("CARLYX E2E");
         return valid
@@ -155,6 +155,23 @@ test("end-to-end: approved mission is authorized, DNS-pinned, dispatched once, a
   assert.equal(harness.dispatch.count, 1);
   assert.equal(harness.checkpoints.get(actionId)?.status, "succeeded");
   assert.equal(
+    harness.checkpoints.get(actionId)?.evidence,
+    "independent-test-verifier:passed",
+  );
+});
+
+
+test("end-to-end: completed worker response is not success when evidence verification rejects it", async () => {
+  const harness = createHarness(true, false);
+  const result = await harness.runner.run(harness.plan, "browser-worker");
+
+  assert.deepEqual(result.completed, []);
+  assert.deepEqual(result.blocked, []);
+  assert.equal(result.failed.length, 1);
+  assert.equal(result.failed[0]?.reason, "evidence_verification_failed");
+  assert.equal(harness.dispatch.count, 1);
+  assert.equal(harness.checkpoints.get(actionId)?.status, "failed");
+  assert.notEqual(
     harness.checkpoints.get(actionId)?.evidence,
     "independent-test-verifier:passed",
   );
