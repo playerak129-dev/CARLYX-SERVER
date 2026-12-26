@@ -1,6 +1,6 @@
 # Phase 5F — Independent Evidence Verification Contract
 
-Status: design contract only. This document does not claim that an independent verifier, observer, or production evidence pipeline is implemented.
+Status: F1 and F2 code contracts are present on this draft branch. No isolated browser observer implementation, production ledger reader, MissionRunner wiring, durable L2 decision record, or live independent observation is implemented.
 
 ## Objective
 
@@ -74,7 +74,7 @@ The final decision record must be durably stored and linked to the command ledge
 ## Implementation sequence
 
 - F1: encode assurance levels and typed verification result; preserve fail-closed behavior.
-- F2: define a Core-owned verifier interface and a separately trusted observation interface.
+- F2: define a Core-owned verifier interface and a separately trusted observation interface. (Contract and fail-closed orchestration factory added; real observer and ledger adapters remain pending.)
 - F3: bind all evidence and decisions to the full identity tuple.
 - F4: implement typed functional postconditions for one browser action first.
 - F5: persist immutable verification decisions and evidence references.
@@ -87,3 +87,14 @@ Phase 5F is not complete until a real independent observer (not a test stub) con
 ## Current dependency and limitation
 
 Phase 5E PR #30 remains draft and its latest recorded CI run failed before any job steps or runner allocation were reported. The root cause is not established. Phase 5F work must remain isolated and unmerged until Phase 5E receives an actionable validation run and passes. No deployment, production migration, secret provisioning, or live external browser execution is authorized by this phase.
+
+
+## F2 implementation note (draft, not production-wired)
+
+`createCoreBrowserVerifier` is a Core-side orchestration factory in `src/workers/evidence-assurance.ts`. It:
+- reads the six-field command identity through an injected durable-ledger reader and rejects any mismatch before observation;
+- calls an injected independent browser observer, configured with an exact trusted observer ID;
+- requires an HTTPS target, exact normalized final URL match, document-ready confirmation, and a fresh observation;
+- creates a frozen L2 evidence object and registers that exact object in the module-private WeakSet used by the completion gate.
+
+The factory is deliberately not mounted in MissionRunner or any HTTP route. The injected observer must be a separate Core-controlled browser context and must not relay the executing worker's DOM, screenshot, URL claim, or session. The durable reader must query Core's authoritative command ledger. Tests use controlled fakes to validate the contract; they do not establish that either production dependency exists. The current browser worker is a separate execution service, not an independent observer.
