@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   mayCompleteAction,
+  createCoreBrowserVerifier,
   recordIntegrityVerification,
   recordWorkerClaim,
   sameEvidenceIdentity,
@@ -87,4 +88,122 @@ test("invalid completion-gate time policy fails closed", () => {
   assert.equal(mayCompleteAction(confirmed(), identity, Number.NaN), false);
   assert.equal(mayCompleteAction(confirmed(), identity, now, 0), false);
   assert.equal(mayCompleteAction(confirmed(), identity, now, 5 * 60_000 + 1), false);
+});
+
+
+test("Core verifier issues L2 only after durable identity and independent URL observation", async () => {
+  let observed = 0;
+  const verifier = createCoreBrowserVerifier({
+    trustedObserverId: "core-isolated-browser-1",
+    now: () => now,
+    ledger: { read: async requested => ({ ...requested }) },
+    observer: {
+      async observeNavigation(input) {
+        observed += 1;
+        assert.equal(input.expectedUrl, "https://docs.example.test/guide");
+        return {
+          observerId: "core-isolated-browser-1",
+          observationRef: "observation:independent-001",
+          observedAt: new Date(now - 1_000).toISOString(),
+          finalUrl: "https://docs.example.test/guide#section",
+          documentReady: true,
+        };
+      },
+    },
+  });
+  const evidence = await verifier.verifyNavigation({
+    identity,
+    expectedUrl: "https://docs.example.test/guide",
+  });
+  assert.ok(evidence);
+  assert.equal(evidence.level, "L2");
+  assert.equal(mayCompleteAction(evidence, identity, now), true);
+  assert.equal(observed, 1);
+});
+
+test("Core verifier fails closed when durable command identity differs", async () => {
+  let observed = 0;
+  const verifier = createCoreBrowserVerifier({
+    trustedObserverId: "core-isolated-browser-1",
+    now: () => now,
+    ledger: { read: async requested => ({ ...requested, workerId: "123e4567-e89b-42d3-a456-426614174199" }) },
+    observer: {
+      async observeNavigation() {
+        observed += 1;
+        return null;
+      },
+    },
+  });
+  assert.equal(await verifier.verifyNavigation({ identity, expectedUrl: "https://docs.example.test/" }), null);
+  assert.equal(observed, 0);
+});
+
+test("Core verifier rejects wrong observer, wrong final URL, and stale observation", async () => {
+  const base = {
+    trustedObserverId: "core-isolated-browser-1",
+    now: () => now,
+    ledger: { read: async requested => ({ ...requested }) },
+  };
+  const wrongObserver = createCoreBrowserVerifier({
+    ...base,
+    observer: { async observeNavigation() {
+      return {
+        observerId: "worker-controlled-observer",
+        observationRef: "observation:bad",
+        observedAt: new Date(now - 1_000).toISOString(),
+        finalUrl: "https://docs.example.test/",
+        documentReady: true,
+      };
+    } },
+  });
+  const wrongUrl = createCoreBrowserVerifier({
+    ...base,
+    observer: { async observeNavigation() {
+      return {
+        observerId: "core-isolated-browser-1",
+        observationRef: "observation:wrong-url",
+        observedAt: new Date(now - 1_000).toISOString(),
+        finalUrl: "https://attacker.example.test/",
+        documentReady: true,
+      };
+    } },
+  });
+  const stale = createCoreBrowserVerifier({
+    ...base,
+    observer: { async observeNavigation() {
+      return {
+        observerId: "core-isolated-browser-1",
+        observationRef: "observation:stale",
+        observedAt: new Date(now - 31_000).toISOString(),
+        finalUrl: "https://docs.example.test/",
+        documentReady: true,
+      };
+    } },
+  });
+  const input = { identity, expectedUrl: "https://docs.example.test/" };
+  assert.equal(await wrongObserver.verifyNavigation(input), null);
+  assert.equal(await wrongUrl.verifyNavigation(input), null);
+  assert.equal(await stale.verifyNavigation(input), null);
+});
+
+test("Core verifier rejects non-HTTPS targets and incomplete document observations", async () => {
+  let observed = 0;
+  const verifier = createCoreBrowserVerifier({
+    trustedObserverId: "core-isolated-browser-1",
+    now: () => now,
+    ledger: { read: async requested => ({ ...requested }) },
+    observer: { async observeNavigation() {
+      observed += 1;
+      return {
+        observerId: "core-isolated-browser-1",
+        observationRef: "observation:not-ready",
+        observedAt: new Date(now - 1_000).toISOString(),
+        finalUrl: "https://docs.example.test/",
+        documentReady: false,
+      };
+    } },
+  });
+  assert.equal(await verifier.verifyNavigation({ identity, expectedUrl: "http://docs.example.test/" }), null);
+  assert.equal(await verifier.verifyNavigation({ identity, expectedUrl: "https://docs.example.test/" }), null);
+  assert.equal(observed, 1);
 });
