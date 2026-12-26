@@ -3,6 +3,8 @@ import type { WorkerTransportConfig } from "./transport.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const DEFAULT_MAX_HEARTBEAT_AGE_MS = 90_000;
+const ALLOWED_FUTURE_CLOCK_SKEW_MS = 30_000;
 
 export interface WorkerTransportEndpoint {
   endpoint: string;
@@ -31,15 +33,27 @@ export function createWorkerTransportConfigResolver(dependencies: {
   endpoints: WorkerTransportEndpointProvider;
   secrets: WorkerTransportSecretProvider;
   timeoutMs?: number;
+  maxHeartbeatAgeMs?: number;
+  now?: () => number;
 }): (worker: RegisteredWorker) => Promise<WorkerTransportConfig | null> {
   const timeoutMs = dependencies.timeoutMs ?? 15_000;
+  const maxHeartbeatAgeMs = dependencies.maxHeartbeatAgeMs ?? DEFAULT_MAX_HEARTBEAT_AGE_MS;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 30_000) {
     throw new Error("worker_transport_timeout_invalid");
+  }
+  if (!Number.isSafeInteger(maxHeartbeatAgeMs) || maxHeartbeatAgeMs < 1_000 || maxHeartbeatAgeMs > 300_000) {
+    throw new Error("worker_heartbeat_age_invalid");
   }
 
   return async worker => {
     if (!worker || !UUID_PATTERN.test(worker.id) || worker.state !== "ready" ||
         worker.kind !== "browser" || worker.environment !== "browser") return null;
+
+    const heartbeatAt = Date.parse(worker.lastSeenAt);
+    const now = dependencies.now?.() ?? Date.now();
+    if (!Number.isFinite(heartbeatAt) || !Number.isFinite(now) ||
+        heartbeatAt > now + ALLOWED_FUTURE_CLOCK_SKEW_MS ||
+        now - heartbeatAt > maxHeartbeatAgeMs) return null;
 
     try {
       const metadata = await dependencies.endpoints.resolve(worker);
