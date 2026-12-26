@@ -76,7 +76,7 @@ The final decision record must be durably stored and linked to the command ledge
 - F1: encode assurance levels and typed verification result; preserve fail-closed behavior.
 - F2: define a Core-owned verifier interface and a separately trusted observation interface. Contract and fail-closed orchestration factory added; real observer remains pending.
 - F3: bind all evidence and decisions to the full identity tuple. The read-only PostgreSQL adapter now resolves the six fields by unique command ID; it does not filter by caller-provided mission/action/worker/digest/key values. The verifier compares the returned tuple before observation. The adapter is tested with query-shape, substitution, absent-row, and ambiguous-row cases, but is not wired into production composition.
-- F4: implement typed functional postconditions for one browser action first.
+- F4: typed browser-navigation postcondition implemented: exact normalized HTTPS destination plus document-ready state, evaluated independently of worker claims. Tests cover exact match, wrong host, non-HTTPS, and document-not-ready cases.
 - F5: persist immutable verification decisions and evidence references.
 - F6: add adversarial tests and integrate only after Phase 5E identity-binding CI is actionable and green.
 
@@ -101,3 +101,7 @@ The factory is deliberately not mounted in MissionRunner or any HTTP route. The 
 ## F3 implementation note (adapter only)
 
 `PostgresDurableCommandIdentityReader` in `src/workers/postgres-evidence-identity-reader.ts` reads the immutable identity tuple from `carlyx_worker_command_ledger` using `command_id` as the sole lookup key. It validates the returned tuple and returns it without mutating the ledger. The Core verifier remains responsible for exact six-field comparison. This adapter is not yet selected in a production composition root and does not itself create an independent observer.
+
+## F4 implementation note (typed postcondition)
+
+`BrowserNavigationPostcondition` and `evaluateBrowserNavigationPostcondition` now define the first supported functional postcondition. It requires an independently observed, normalized HTTPS final URL equal to the requested destination (fragment excluded) and `documentReady === true`. The verifier calls this evaluator before issuing L2. This proves only the navigation condition; it does not prove a higher-level task such as successful login, form submission, purchase, or content creation. Those require separate action-specific postconditions.
