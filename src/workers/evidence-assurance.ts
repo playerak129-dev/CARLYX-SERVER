@@ -157,3 +157,120 @@ export function mayCompleteAction(
       nowMs - observedAt > maxObservationAgeMs) return false;
   return true;
 }
+
+
+export interface DurableCommandIdentityReader {
+  read(identity: EvidenceIdentity): Promise<EvidenceIdentity | null>;
+}
+
+export interface IndependentBrowserObservation {
+  observerId: string;
+  observationRef: string;
+  observedAt: string;
+  finalUrl: string;
+  documentReady: boolean;
+}
+
+export interface IndependentBrowserObserver {
+  /** Must observe through an isolated Core-controlled browser session, never the worker's session. */
+  observeNavigation(input: {
+    expectedUrl: string;
+    identity: EvidenceIdentity;
+  }): Promise<IndependentBrowserObservation | null>;
+}
+
+export interface CoreBrowserVerifier {
+  verifyNavigation(input: {
+    identity: EvidenceIdentity;
+    expectedUrl: string;
+  }): Promise<IndependentlyConfirmedEvidence | null>;
+}
+
+const BROWSER_POSTCONDITION_ID = "browser.navigation.url_matches.v1";
+const OBSERVER_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+const OBSERVATION_REF_PATTERN = /^[A-Za-z0-9._:-]{1,256}$/;
+
+function canonicalNavigationUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.username || url.password ||
+        (url.port !== "" && url.port !== "443")) return null;
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Core-only issuer. The trusted composition root must inject a durable ledger
+ * reader and an observer backed by a separate, isolated browser context. This
+ * factory does not implement or deploy that observer.
+ */
+export function createCoreBrowserVerifier(dependencies: {
+  ledger: DurableCommandIdentityReader;
+  observer: IndependentBrowserObserver;
+  trustedObserverId: string;
+  now?: () => number;
+  maxObservationAgeMs?: number;
+}): CoreBrowserVerifier {
+  const now = dependencies.now ?? Date.now;
+  const maxAge = dependencies.maxObservationAgeMs ?? 30_000;
+  if (!OBSERVER_ID_PATTERN.test(dependencies.trustedObserverId) ||
+      !Number.isSafeInteger(maxAge) || maxAge < 1 || maxAge > 5 * 60_000) {
+    throw new Error("core_browser_verifier_configuration_invalid");
+  }
+
+  return {
+    async verifyNavigation(input) {
+      if (!input || !isValidEvidenceIdentity(input.identity)) return null;
+      const expectedUrl = canonicalNavigationUrl(input.expectedUrl);
+      if (!expectedUrl) return null;
+
+      let durableIdentity: EvidenceIdentity | null;
+      try {
+        durableIdentity = await dependencies.ledger.read(input.identity);
+      } catch {
+        return null;
+      }
+      if (!durableIdentity || !isValidEvidenceIdentity(durableIdentity) ||
+          !sameEvidenceIdentity(durableIdentity, input.identity)) return null;
+
+      let observation: IndependentBrowserObservation | null;
+      try {
+        observation = await dependencies.observer.observeNavigation({
+          expectedUrl,
+          identity: Object.freeze({ ...input.identity }),
+        });
+      } catch {
+        return null;
+      }
+      if (!observation || observation.observerId !== dependencies.trustedObserverId ||
+          !OBSERVER_ID_PATTERN.test(observation.observerId) ||
+          typeof observation.observationRef !== "string" ||
+          !OBSERVATION_REF_PATTERN.test(observation.observationRef) ||
+          observation.documentReady !== true) return null;
+
+      const observedUrl = canonicalNavigationUrl(observation.finalUrl);
+      if (!observedUrl || observedUrl !== expectedUrl) return null;
+      const observedAt = Date.parse(observation.observedAt);
+      const currentTime = now();
+      if (!Number.isSafeInteger(currentTime) || !Number.isFinite(observedAt) ||
+          observedAt > currentTime + 5_000 || currentTime - observedAt > maxAge) return null;
+
+      const evidence: IndependentlyConfirmedEvidence = Object.freeze({
+        level: "L2",
+        status: "confirmed",
+        source: "independent_observer",
+        identity: Object.freeze({ ...input.identity }),
+        verifierId: "core-browser-verifier",
+        verifierVersion: "1.0.0",
+        observationRef: observation.observationRef,
+        observedAt: new Date(observedAt).toISOString(),
+        postconditionId: BROWSER_POSTCONDITION_ID,
+      });
+      coreIssuedL2.add(evidence);
+      return evidence;
+    },
+  };
+}
