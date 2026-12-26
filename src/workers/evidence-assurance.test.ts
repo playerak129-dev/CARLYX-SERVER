@@ -70,8 +70,8 @@ test("full identity comparison includes all six identity fields", () => {
   assert.equal(sameEvidenceIdentity(identity, { ...identity, actionDigest: "sha256:" + "c".repeat(64) }), false);
 });
 
-test("only fresh L2 independent confirmation with matching identity can complete", () => {
-  assert.equal(mayCompleteAction(confirmed(), identity, now), true);
+test("structurally fabricated L2 cannot complete without Core issuance", () => {
+  assert.equal(mayCompleteAction(confirmed(), identity, now), false);
   assert.equal(mayCompleteAction(confirmed({ observedAt: new Date(now - 31_000).toISOString() }), identity, now), false);
   assert.equal(mayCompleteAction(confirmed({ observedAt: new Date(now + 6_000).toISOString() }), identity, now), false);
   assert.equal(mayCompleteAction(confirmed({ identity: { ...identity, missionId: "123e4567-e89b-42d3-a456-426614174199" } }), identity, now), false);
