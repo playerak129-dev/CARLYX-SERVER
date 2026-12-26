@@ -87,11 +87,12 @@ async function runHttpsRequest(url: URL, options: RequestOptions, body: string):
       }));
       response.on("error", reject);
     });
-    request.setTimeout(options.timeout ?? 15_000, () => {
+    const overallTimer = setTimeout(() => {
       const error = new Error("request_timeout");
       error.name = "TimeoutError";
       request.destroy(error);
-    });
+    }, options.timeout ?? 15_000);
+    request.on("close", () => clearTimeout(overallTimer));
     request.on("error", reject);
     request.end(body);
   });
@@ -122,7 +123,11 @@ async function send(
     void resolvePublicHostname(hostname, dependencies.resolver).then(records => {
       const selected = records[0];
       if (!selected) return callback(new Error("unsafe_dns_answer"), "", 0);
-      callback(null, selected.address, selected.family);
+      if (typeof _options === "object" && "all" in _options && _options.all) {
+        callback(null, records.map(record => ({ address: record.address, family: record.family })));
+      } else {
+        callback(null, selected.address, selected.family);
+      }
     }).catch(error => callback(error instanceof Error ? error : new Error("dns_resolution_failed"), "", 0));
   };
 
