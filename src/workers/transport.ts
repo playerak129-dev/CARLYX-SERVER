@@ -1,5 +1,5 @@
 import { request as httpsRequest, type RequestOptions } from "node:https";
-import type { LookupFunction } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { resolvePublicHostname } from "./egress-policy.js";
 import { validateWorkerResult, type WorkerCommand, type WorkerResult } from "./protocol.js";
@@ -32,7 +32,6 @@ function isSafePublicHostname(host: string): boolean {
   );
 }
 
-import { isIP } from "node:net";
 
 function validateEndpoint(raw: string, allowedHosts: readonly string[]): URL | null {
   try {
